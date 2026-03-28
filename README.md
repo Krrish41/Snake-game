@@ -1,6 +1,6 @@
 # Snake
 
-This repo now contains only the Snake game app.
+Created by Krrish on 28th March.
 
 ## Run
 
