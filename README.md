@@ -2,6 +2,8 @@
 
 Created by Krrish on 28th March.
 
+**Play it live:** [https://krrish41.github.io/Snake-game/](https://krrish41.github.io/Snake-game/)
+
 ## Run
 
 1. Install dependencies with `npm install` if needed.
