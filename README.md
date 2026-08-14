@@ -1,30 +1,31 @@
-# Snake
+# Snake Game
+> A cool project created by Krrish41.
 
-Created by Krrish on 28th March.
+## Overview
+This project, **Snake-game**, was developed to solve specific challenges or explore new technologies. It serves as a demonstration of coding practices and problem-solving skills.
 
-**Play it live:** [https://krrish41.github.io/Snake-game/](https://krrish41.github.io/Snake-game/)
+## Highlights / Key Features
+- **Core Functionality**: Delivers on the primary objective defined in the project description.
+- **Clean Implementation**: Codebase structured for readability and maintenance.
 
-## Run
+## Getting Started / Installation
+1. Clone the repository:
+   \\ash
+   git clone https://github.com/Krrish41/Snake-game.git
+   cd Snake-game
+   \2. Follow standard setup instructions for a JavaScript project.
 
-1. Install dependencies with `npm install` if needed.
-2. Start the dev server with `npm run dev`.
-3. Open the Vite URL. The game loads at the root page.
+## Usage
+Explore the source code to understand the internal workings and run the project locally.
 
-## GitHub Pages
+## Built With
+- **JavaScript** - Primary language used.
 
-Set GitHub Pages to:
+## Contributing
+Contributions are always welcome! Feel free to open an issue or submit a PR.
 
-- Branch: `main`
-- Folder: `/docs`
+## License & Credits
+Open source. Check the repository for the exact LICENSE file if available.
 
-Then the site will load from the built Vite output instead of the raw source files.
-
-## Manual Verification
-
-- Start with `Start`, arrow keys, or `WASD`.
-- Confirm the snake moves one cell per tick on the grid.
-- Confirm food increases score and snake length.
-- Confirm direct reversal is blocked.
-- Confirm wall and self collisions end the game.
-- Confirm `Pause` and `Resume` preserve state.
-- Confirm `Restart` resets score, snake, food, and status text.
+## Support & Contact
+Contact the maintainer at krrish4173@gmail.com.
