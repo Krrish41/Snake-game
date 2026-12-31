@@ -38,3 +38,7 @@ Then open http://localhost:5173/.
 ## Limits
 
 The speed is always the same, and there is no sound.
+
+## License
+
+[MIT](LICENSE)
