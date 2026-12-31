@@ -1,30 +1,40 @@
 # Snake
 
-Created by Krrish on 28th March.
+The classic Snake in soft colors, for the keyboard and for the phone. Built with React, drawn on a canvas.
 
-**Play it live:** [https://krrish41.github.io/Snake-game/](https://krrish41.github.io/Snake-game/)
+Play it: https://krrish41.github.io/Snake-game/
 
-## Run
+![The board with the snake, the score and the controls](.github/screenshot.png)
 
-1. Install dependencies with `npm install` if needed.
-2. Start the dev server with `npm run dev`.
-3. Open the Vite URL. The game loads at the root page.
+## How to play
 
-## GitHub Pages
+Eat the fruit. Each one gives a point and makes the snake one cell longer. The game ends when the snake hits a wall or itself, or when it fills the whole board of 16 x 16 cells.
 
-Set GitHub Pages to:
+| | Keyboard | Phone |
+|---|---|---|
+| Steer | Arrow keys or W A S D | Swipe on the board, or the four buttons |
+| Start | Any direction, or the space bar | Any direction, or Start |
+| Pause | Space bar | Pause |
 
-- Branch: `main`
-- Folder: `/docs`
+- Two quick turns are kept and done one after the other, so a fast U-turn works. The snake can't turn straight back.
+- The best score is saved in your browser.
+- The game pauses when you switch to another tab.
 
-Then the site will load from the built Vite output instead of the raw source files.
+## Run it
 
-## Manual Verification
+You need Node.js 24.
 
-- Start with `Start`, arrow keys, or `WASD`.
-- Confirm the snake moves one cell per tick on the grid.
-- Confirm food increases score and snake length.
-- Confirm direct reversal is blocked.
-- Confirm wall and self collisions end the game.
-- Confirm `Pause` and `Resume` preserve state.
-- Confirm `Restart` resets score, snake, food, and status text.
+```bash
+git clone https://github.com/Krrish41/Snake-game.git
+cd Snake-game
+npm install
+npm run dev
+```
+
+Then open http://localhost:5173/.
+
+`npm test` runs the tests for the rules, which are in `src/lib/snakeGame.js`. `npm run build` writes the page to `docs/`, and GitHub Pages serves that folder. Commit it together with the change, GitHub Actions checks that it is up to date.
+
+## Limits
+
+The speed is always the same, and there is no sound.
