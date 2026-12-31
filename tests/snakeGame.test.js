@@ -12,7 +12,7 @@ import {
 // On this 8x8 board the snake starts at (4,4), (3,4), (2,4) and moves right.
 // The food lies in the corner (0,0), out of the way.
 function startGame(changes = {}) {
-  return { ...runGame(createInitialGameState({ gridSize: 8, randomValue: 0 })), ...changes };
+  return { ...runGame(createInitialGameState({ columns: 8, rows: 8, randomValue: 0 })), ...changes };
 }
 
 function advance(state, ticks) {
@@ -62,6 +62,16 @@ test("the wall ends the game", () => {
   assert.equal(advance(startGame(), 4).outcome, "collision");
 });
 
+test("a wide board has its walls where its edges are", () => {
+  const start = runGame(createInitialGameState({ columns: 12, rows: 4, randomValue: 0 }));
+
+  assert.deepEqual(start.snake[0], { x: 6, y: 2 });
+  assert.equal(advance(start, 5).status, "running");
+  assert.equal(advance(start, 6).status, "gameover");
+  assert.equal(advance(queueDirection(start, "DOWN"), 1).status, "running");
+  assert.equal(advance(queueDirection(start, "DOWN"), 2).status, "gameover");
+});
+
 test("the snake dies when it runs into itself", () => {
   const snake = [
     { x: 3, y: 3 },
@@ -92,7 +102,7 @@ test("eating the last food on a full board wins", () => {
     { x: 0, y: 0 },
     { x: 1, y: 0 },
   ];
-  const state = advance(startGame({ gridSize: 2, snake, direction: "RIGHT", food: { x: 1, y: 1 } }), 1);
+  const state = advance(startGame({ columns: 2, rows: 2, snake, direction: "RIGHT", food: { x: 1, y: 1 } }), 1);
 
   assert.equal(state.outcome, "cleared");
   assert.equal(state.score, 1);
@@ -110,6 +120,6 @@ test("food is never placed on the snake", () => {
     { x: 1, y: 0 },
   ];
 
-  assert.deepEqual(placeFood(2, snake, 0), { x: 0, y: 1 });
-  assert.deepEqual(placeFood(2, snake, 1), { x: 1, y: 1 });
+  assert.deepEqual(placeFood({ columns: 2, rows: 2 }, snake, 0), { x: 0, y: 1 });
+  assert.deepEqual(placeFood({ columns: 2, rows: 2 }, snake, 1), { x: 1, y: 1 });
 });

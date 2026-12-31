@@ -12,7 +12,7 @@ const OPPOSITES = {
   RIGHT: "LEFT",
 };
 
-export const GRID_SIZE = 16;
+export const DEFAULT_BOARD = { columns: 16, rows: 16 };
 export const TICK_MS = 140;
 const MAX_QUEUED_TURNS = 2;
 
@@ -20,13 +20,10 @@ function clampRandom(randomValue) {
   return Math.max(0, Math.min(randomValue, 0.999999));
 }
 
-function buildSnake(gridSize) {
-  const center = Math.floor(gridSize / 2);
-  return [
-    { x: center, y: center },
-    { x: center - 1, y: center },
-    { x: center - 2, y: center },
-  ];
+function buildSnake({ columns, rows }) {
+  const x = Math.floor(columns / 2);
+  const y = Math.floor(rows / 2);
+  return [0, 1, 2].map((behind) => ({ x: x - behind, y }));
 }
 
 export function toCellKey(cell) {
@@ -37,12 +34,12 @@ export function sameCell(a, b) {
   return !!a && !!b && a.x === b.x && a.y === b.y;
 }
 
-export function placeFood(gridSize, snake, randomValue = Math.random()) {
+export function placeFood({ columns, rows }, snake, randomValue = Math.random()) {
   const occupied = new Set(snake.map(toCellKey));
   const freeCells = [];
 
-  for (let y = 0; y < gridSize; y += 1) {
-    for (let x = 0; x < gridSize; x += 1) {
+  for (let y = 0; y < rows; y += 1) {
+    for (let x = 0; x < columns; x += 1) {
       const cell = { x, y };
       if (!occupied.has(toCellKey(cell))) {
         freeCells.push(cell);
@@ -59,15 +56,20 @@ export function placeFood(gridSize, snake, randomValue = Math.random()) {
 }
 
 export function createInitialGameState(options = {}) {
-  const gridSize = options.gridSize ?? GRID_SIZE;
-  const snake = buildSnake(gridSize);
+  const { columns, rows } = { ...DEFAULT_BOARD, ...options };
+  const snake = buildSnake({ columns, rows });
+  const tail = snake.at(-1);
 
   return {
-    gridSize,
+    columns,
+    rows,
     snake,
+    // The cells that the tail left last, newest first. The picture needs them to move the tail smoothly.
+    left: [1, 2].map((behind) => ({ x: tail.x - behind, y: tail.y })),
+    grew: false,
     direction: "RIGHT",
     turns: [],
-    food: placeFood(gridSize, snake, options.randomValue ?? Math.random()),
+    food: placeFood({ columns, rows }, snake, options.randomValue ?? Math.random()),
     score: 0,
     status: "idle",
     outcome: null,
@@ -122,12 +124,12 @@ export function pauseGame(state) {
   };
 }
 
-function isOutOfBounds(cell, gridSize) {
+function isOutOfBounds(cell, { columns, rows }) {
   return (
     cell.x < 0 ||
     cell.y < 0 ||
-    cell.x >= gridSize ||
-    cell.y >= gridSize
+    cell.x >= columns ||
+    cell.y >= rows
   );
 }
 
@@ -147,7 +149,7 @@ export function advanceGame(state, randomValue = Math.random()) {
   const [direction = state.direction, ...turns] = state.turns;
   const nextHead = moveHead(state.snake[0], direction);
 
-  if (isOutOfBounds(nextHead, state.gridSize)) {
+  if (isOutOfBounds(nextHead, state)) {
     return {
       ...state,
       direction,
@@ -174,16 +176,16 @@ export function advanceGame(state, randomValue = Math.random()) {
   }
 
   const snake = [nextHead, ...state.snake];
-  if (!ateFood) {
-    snake.pop();
-  }
+  const left = ateFood ? state.left : [snake.pop(), ...state.left].slice(0, 2);
 
-  const food = ateFood ? placeFood(state.gridSize, snake, randomValue) : state.food;
+  const food = ateFood ? placeFood(state, snake, randomValue) : state.food;
   const clearedBoard = ateFood && !food;
 
   return {
     ...state,
     snake,
+    left,
+    grew: ateFood,
     direction,
     turns,
     food,
