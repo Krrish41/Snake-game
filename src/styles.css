@@ -1,5 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800;900&display=swap");
-
 :root {
   color-scheme: light;
   font-family: "Nunito", "Avenir Next Rounded", "Trebuchet MS", system-ui, sans-serif;
@@ -9,10 +7,10 @@
   --glass-background: rgba(255, 255, 255, 0.58);
   --glass-border: rgba(255, 255, 255, 0.72);
   --glass-shadow: 0 30px 80px rgba(181, 167, 233, 0.28);
-  --primary-start: #a78bfa;
-  --primary-end: #8b5cf6;
-  --accent-start: #ffb6c1;
-  --accent-end: #ff8fab;
+  --primary-start: #8b5cf6;
+  --primary-end: #7c3aed;
+  --accent-start: #d6336c;
+  --accent-end: #c2255c;
   --mint: #99f0d2;
   --teal: #71d5da;
   --cream: #fff7ef;
@@ -72,6 +70,12 @@ body::after {
 button {
   font: inherit;
   border: 0;
+  touch-action: manipulation;
+}
+
+button:focus-visible {
+  outline: 3px solid #7c3aed;
+  outline-offset: 3px;
 }
 
 .app {
@@ -127,17 +131,6 @@ button {
   max-width: 40rem;
 }
 
-.eyebrow,
-.section-label {
-  margin: 0 0 0.55rem;
-  display: inline-flex;
-  align-items: center;
-  color: #8b5cf6;
-  font-size: 0.8rem;
-  font-weight: 800;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
 
 h1 {
   margin: 0;
@@ -147,18 +140,12 @@ h1 {
   font-weight: 900;
 }
 
-.subcopy,
 .status-text,
 .tip-list p,
 .board-overlay__copy {
   color: var(--slate-500);
 }
 
-.subcopy {
-  margin: 0.9rem 0 0;
-  font-size: 1.02rem;
-  max-width: 46ch;
-}
 
 .header-badges {
   align-items: stretch;
@@ -196,10 +183,8 @@ h1 {
 
 .score-pill span,
 .state-pill span {
-  font-size: 0.76rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 0.875rem;
+  font-weight: 700;
   color: var(--slate-500);
 }
 
@@ -297,6 +282,7 @@ h1 {
   aspect-ratio: 1 / 1;
   border-radius: 26px;
   background: linear-gradient(180deg, #fffdfd, #fff8f1);
+  touch-action: none;
 }
 
 .status-text {
@@ -469,10 +455,14 @@ h1 {
   margin: auto 0 0;
   padding-top: 24px;
   text-align: center;
-  color: #64748b;
+  color: var(--slate-700);
   font-size: 0.92rem;
   position: relative;
   z-index: 1;
+}
+
+.signature a {
+  color: inherit;
 }
 
 @keyframes bounce-soft {
@@ -516,44 +506,113 @@ h1 {
 
 @media (max-width: 720px) {
   .app {
-    padding: 20px 14px;
+    padding: 8px;
+    place-items: start center;
   }
 
   .snake-shell {
-    padding: 20px;
-    border-radius: 28px;
+    padding: 14px;
+    border-radius: 24px;
+  }
+
+  h1 {
+    font-size: 2rem;
   }
 
   .snake-header {
     flex-direction: column;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .game-layout {
+    gap: 10px;
+  }
+
+  .board-panel__topline,
+  .glass-card--tips {
+    display: none;
+  }
+
+  .status-text {
+    margin-top: 8px;
+    font-size: 0.9rem;
   }
 
   .header-badges {
     width: 100%;
-    justify-content: flex-start;
+    flex-wrap: nowrap;
+    gap: 8px;
   }
 
   .score-pill,
   .state-pill {
     flex: 1;
-    min-width: min(100%, 9rem);
+    min-width: 0;
+    padding: 6px 8px;
+    border-radius: 18px;
+  }
+
+  .score-pill strong,
+  .state-pill strong {
+    font-size: 1.1rem;
+    white-space: nowrap;
   }
 
   .control-panel {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .glass-card {
+    padding: 10px;
+    border-radius: 20px;
+  }
+
+  .glass-card--dpad {
+    order: 1;
+  }
+
+  .action-buttons {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .button {
+    padding: 12px;
+  }
+
+  .dpad,
+  .dpad__row {
+    gap: 6px;
   }
 
   .board-frame {
-    padding: 14px;
+    padding: 8px;
+    border-radius: 20px;
+  }
+
+  .board-canvas {
+    border-radius: 14px;
   }
 
   .board-overlay {
-    inset: 14px;
+    inset: 8px;
   }
 
   .dpad-button {
-    width: 60px;
-    height: 60px;
-    border-radius: 22px;
+    width: 52px;
+    height: 52px;
+    border-radius: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
   }
 }

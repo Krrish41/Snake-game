@@ -14,6 +14,7 @@ const OPPOSITES = {
 
 export const GRID_SIZE = 16;
 export const TICK_MS = 140;
+const MAX_QUEUED_TURNS = 2;
 
 function clampRandom(randomValue) {
   return Math.max(0, Math.min(randomValue, 0.999999));
@@ -65,7 +66,7 @@ export function createInitialGameState(options = {}) {
     gridSize,
     snake,
     direction: "RIGHT",
-    queuedDirection: null,
+    turns: [],
     food: placeFood(gridSize, snake, options.randomValue ?? Math.random()),
     score: 0,
     status: "idle",
@@ -78,18 +79,25 @@ export function queueDirection(state, nextDirection) {
     return state;
   }
 
-  const referenceDirection = state.queuedDirection ?? state.direction;
+  // Turns wait in line, one per tick. With a single slot, "up, left" while moving
+  // right kept only "left" and sent the snake into its own neck.
+  const lastDirection = getNextDirection(state);
   if (
-    referenceDirection === nextDirection ||
-    OPPOSITES[referenceDirection] === nextDirection
+    state.turns.length >= MAX_QUEUED_TURNS ||
+    lastDirection === nextDirection ||
+    OPPOSITES[lastDirection] === nextDirection
   ) {
     return state;
   }
 
   return {
     ...state,
-    queuedDirection: nextDirection,
+    turns: [...state.turns, nextDirection],
   };
+}
+
+export function getNextDirection(state) {
+  return state.turns.at(-1) ?? state.direction;
 }
 
 export function runGame(state) {
@@ -136,14 +144,14 @@ export function advanceGame(state, randomValue = Math.random()) {
     return state;
   }
 
-  const direction = state.queuedDirection ?? state.direction;
+  const [direction = state.direction, ...turns] = state.turns;
   const nextHead = moveHead(state.snake[0], direction);
 
   if (isOutOfBounds(nextHead, state.gridSize)) {
     return {
       ...state,
       direction,
-      queuedDirection: null,
+      turns: [],
       status: "gameover",
       outcome: "collision",
     };
@@ -159,7 +167,7 @@ export function advanceGame(state, randomValue = Math.random()) {
     return {
       ...state,
       direction,
-      queuedDirection: null,
+      turns: [],
       status: "gameover",
       outcome: "collision",
     };
@@ -177,7 +185,7 @@ export function advanceGame(state, randomValue = Math.random()) {
     ...state,
     snake,
     direction,
-    queuedDirection: null,
+    turns,
     food,
     score: ateFood ? state.score + 1 : state.score,
     status: clearedBoard ? "gameover" : "running",

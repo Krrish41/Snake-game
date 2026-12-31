@@ -4,6 +4,7 @@ import {
   TICK_MS,
   advanceGame,
   createInitialGameState,
+  getNextDirection,
   pauseGame,
   queueDirection,
   runGame,
@@ -11,6 +12,7 @@ import {
 
 const BOARD_SIZE = 560;
 const FOOD_GULP_DURATION = 180;
+const MIN_SWIPE_PX = 24;
 const HIGH_SCORE_KEY = "pastel-dream-snake-high-score";
 
 const KEY_TO_DIRECTION = {
@@ -298,22 +300,22 @@ function renderBoard(context, game, time, gulpUntil) {
 
 function getStatusText(game) {
   if (game.status === "idle") {
-    return "Press Start or use arrow keys or WASD.";
+    return "Press Start, an arrow key or WASD, or swipe on the board.";
   }
 
   if (game.status === "paused") {
-    return "Paused. Resume whenever you're ready.";
+    return "Paused.";
   }
 
   if (game.status === "gameover" && game.outcome === "cleared") {
-    return "You cleared the whole board. Tap Play Again for another round.";
+    return "You filled the whole board.";
   }
 
   if (game.status === "gameover") {
-    return "The pastel run is over. Tap Play Again and chase a higher score.";
+    return "The snake hit a wall or itself.";
   }
 
-  return "Guide the glowing snake, eat the pulsing fruit, and dodge every collision.";
+  return "Eat the fruit. Don't hit the walls or yourself.";
 }
 
 function getStateLabel(game) {
@@ -371,6 +373,7 @@ function App() {
   const gameRef = useRef(game);
   const previousScoreRef = useRef(game.score);
   const gulpUntilRef = useRef(0);
+  const swipeStartRef = useRef(null);
   const roundScoreToBeatRef = useRef(getStoredHighScore());
 
   useEffect(() => {
@@ -408,7 +411,12 @@ function App() {
 
   useEffect(() => {
     function handleKeyDown(event) {
-      if (event.code === "Space") {
+      if (event.ctrlKey || event.metaKey || event.altKey) {
+        return;
+      }
+
+      // On a focused button the space bar presses that button.
+      if (event.code === "Space" && !(event.target instanceof HTMLButtonElement)) {
         event.preventDefault();
         setGame((current) =>
           current.status === "running" ? pauseGame(current) : runGame(current),
@@ -425,8 +433,18 @@ function App() {
       setGame((current) => applyDirection(current, nextDirection));
     }
 
+    function pauseWhenHidden() {
+      if (document.hidden) {
+        setGame(pauseGame);
+      }
+    }
+
     window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    document.addEventListener("visibilitychange", pauseWhenHidden);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("visibilitychange", pauseWhenHidden);
+    };
   }, []);
 
   useEffect(() => {
@@ -462,7 +480,7 @@ function App() {
     };
   }, []);
 
-  const activeDirection = game.queuedDirection ?? game.direction;
+  const activeDirection = getNextDirection(game);
   const hasNewHighScore =
     game.status === "gameover" && game.score > roundScoreToBeatRef.current;
   const overlayTitle = hasNewHighScore
@@ -488,16 +506,41 @@ function App() {
     setGame((current) => applyDirection(current, direction));
   }
 
+  function startSwipe(event) {
+    swipeStartRef.current = { x: event.clientX, y: event.clientY };
+  }
+
+  // Turns while the finger is still moving, so one long swipe can turn twice.
+  function continueSwipe(event) {
+    const start = swipeStartRef.current;
+    if (!start) {
+      return;
+    }
+
+    const x = event.clientX - start.x;
+    const y = event.clientY - start.y;
+    if (Math.max(Math.abs(x), Math.abs(y)) < MIN_SWIPE_PX) {
+      return;
+    }
+
+    if (Math.abs(x) > Math.abs(y)) {
+      handleDirection(x > 0 ? "RIGHT" : "LEFT");
+    } else {
+      handleDirection(y > 0 ? "DOWN" : "UP");
+    }
+    startSwipe(event);
+  }
+
+  function endSwipe() {
+    swipeStartRef.current = null;
+  }
+
   return (
     <main className="app">
       <section className="snake-shell">
         <header className="snake-header">
           <div className="snake-header__copy">
-            <p className="eyebrow">Pastel Dream Arcade</p>
             <h1>Snake</h1>
-            <p className="subcopy">
-              A soft, polished take on the classic loop, with the exact same gameplay underneath.
-            </p>
           </div>
 
           <div className="header-badges">
@@ -529,7 +572,12 @@ function App() {
                 ref={canvasRef}
                 className="board-canvas"
                 role="img"
-                aria-label="Pastel Snake game board"
+                aria-label="Snake game board"
+                onPointerDown={startSwipe}
+                onPointerMove={continueSwipe}
+                onPointerUp={endSwipe}
+                onPointerCancel={endSwipe}
+                onPointerLeave={endSwipe}
               />
 
               {game.status === "gameover" ? (
@@ -547,13 +595,14 @@ function App() {
                     </h2>
                     <p className="board-overlay__copy">
                       {hasNewHighScore
-                        ? "You beat your previous best. Keep the streak glowing."
+                        ? `You ate ${game.score} fruits.`
                         : game.outcome === "cleared"
-                        ? "That was a perfect pastel sweep."
-                        : "One more soft-glow round is waiting."}
+                        ? "There is no free cell left."
+                        : `Score ${game.score}, best ${highScore}.`}
                     </p>
                     <button
                       type="button"
+                      autoFocus
                       className="button button--play"
                       onClick={handleRestart}
                     >
@@ -569,7 +618,6 @@ function App() {
 
           <aside className="control-panel">
             <div className="glass-card">
-              <p className="section-label">Game Actions</p>
               <div className="action-buttons">
                 <button
                   type="button"
@@ -589,9 +637,8 @@ function App() {
               </div>
             </div>
 
-            <div className="glass-card">
-              <p className="section-label">D-Pad</p>
-              <div className="dpad" aria-label="On-screen controls">
+            <div className="glass-card glass-card--dpad">
+              <div className="dpad" role="group" aria-label="On-screen controls">
                 {CONTROL_ROWS.map((row) => (
                   <div key={row.join("-")} className="dpad__row">
                     {row.map((direction) => (
@@ -617,19 +664,18 @@ function App() {
               </div>
             </div>
 
-            <div className="glass-card">
-              <p className="section-label">Pastel Tips</p>
+            <div className="glass-card glass-card--tips">
               <div className="tip-list">
-                <p>Use arrow keys or WASD for desktop play.</p>
-                <p>The coral fruit pulses so it always stands out.</p>
-                <p>Reverse turns are blocked to keep movement classic.</p>
+                <p>Arrow keys or WASD steer, the space bar pauses.</p>
+                <p>Each fruit gives a point and makes the snake longer.</p>
+                <p>The snake can't turn straight back.</p>
               </div>
             </div>
           </aside>
         </div>
 
         <footer className="signature">
-          Developed by Krrish Ranjan | 28 May 2026
+          Snake, <a href="https://github.com/Krrish41/Snake-game">code on GitHub</a>
         </footer>
       </section>
     </main>
