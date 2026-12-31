@@ -49,7 +49,8 @@ function getHint({ status, outcome }) {
     return "Paused.";
   }
   if (status === "gameover") {
-    return outcome === "cleared" ? "You filled the whole board." : "The snake hit a wall or itself.";
+    if (outcome === "cleared") return "You filled the whole board.";
+    return outcome === "wall" ? "The snake hit the wall." : "The snake ran into itself.";
   }
   return "Eat the fruit. Don't hit the walls or yourself.";
 }

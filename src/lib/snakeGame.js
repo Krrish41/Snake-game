@@ -155,7 +155,7 @@ export function advanceGame(state, randomValue = Math.random()) {
       direction,
       turns: [],
       status: "gameover",
-      outcome: "collision",
+      outcome: "wall",
     };
   }
 
@@ -171,7 +171,7 @@ export function advanceGame(state, randomValue = Math.random()) {
       direction,
       turns: [],
       status: "gameover",
-      outcome: "collision",
+      outcome: "itself",
     };
   }
 

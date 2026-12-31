@@ -59,7 +59,7 @@ test("food adds a point and one cell, and new food lies on a free cell", () => {
 test("the wall ends the game", () => {
   assert.equal(advance(startGame(), 3).status, "running");
   assert.equal(advance(startGame(), 4).status, "gameover");
-  assert.equal(advance(startGame(), 4).outcome, "collision");
+  assert.equal(advance(startGame(), 4).outcome, "wall");
 });
 
 test("a wide board has its walls where its edges are", () => {
@@ -82,7 +82,9 @@ test("the snake dies when it runs into itself", () => {
   ];
 
   assert.equal(advance(startGame({ snake, direction: "UP" }), 1).status, "running");
-  assert.equal(advance(queueDirection(startGame({ snake, direction: "UP" }), "RIGHT"), 1).status, "gameover");
+  const end = advance(queueDirection(startGame({ snake, direction: "UP" }), "RIGHT"), 1);
+  assert.equal(end.status, "gameover");
+  assert.equal(end.outcome, "itself");
 });
 
 test("the snake may move to the cell that its tail leaves in the same tick", () => {
