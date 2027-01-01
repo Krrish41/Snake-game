@@ -39,7 +39,7 @@ Then open http://localhost:5173/.
 
 `npm test` runs the tests. `npm run build` writes the page to `docs/`, and GitHub Pages serves that folder. Commit it together with the change, GitHub Actions checks that it is up to date.
 
-## How it works
+## How the code is organised
 
 - `src/lib/snakeGame.js` has the rules. They move the snake one whole cell every 140 ms and know nothing about the picture.
 - `src/lib/snakePath.js` turns the cells into a smooth line for the time between two ticks.
