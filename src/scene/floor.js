@@ -19,7 +19,7 @@ function drawsOnProcessor(gl) {
   return /swiftshader|llvmpipe|softpipe|basic render|software/i.test(name);
 }
 
-export function createFloor(canvas, firstView) {
+export async function createFloor(canvas, firstView) {
   const gl = canvas.getContext("webgl2", {
     alpha: false,
     antialias: false,
@@ -32,15 +32,15 @@ export function createFloor(canvas, firstView) {
   }
 
   const exact = gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float");
-  const programs = {
-    floor: createProgram(gl, WHOLE, FLOOR),
-    body: createProgram(gl, BODY_SHAPE, BODY, { aPlace: 0, aBody: 1 }),
-    head: createProgram(gl, SPOT_SHAPE, SNAKE_HEAD),
-    food: createProgram(gl, SPOT_SHAPE, FOOD),
-    tileLight: createProgram(gl, WHOLE, TILE_LIGHT),
-    smaller: createProgram(gl, WHOLE, SMALLER),
-    larger: createProgram(gl, WHOLE, LARGER),
-  };
+  const programs = await createPrograms(gl, {
+    floor: [WHOLE, FLOOR],
+    body: [BODY_SHAPE, BODY, { aPlace: 0, aBody: 1 }],
+    head: [SPOT_SHAPE, SNAKE_HEAD],
+    food: [SPOT_SHAPE, FOOD],
+    tileLight: [WHOLE, TILE_LIGHT],
+    smaller: [WHOLE, SMALLER],
+    larger: [WHOLE, LARGER],
+  });
   const tiles = createTexture(gl, gl.NEAREST);
   const empty = gl.createVertexArray();
   const bodyData = new Float32Array(MOST_POINTS * 2 * BODY_FIELDS);
@@ -158,7 +158,7 @@ export function createFloor(canvas, firstView) {
   }
 
   // Draws without waiting for the screen, because a covered window gets only one frame each second.
-  // Reading a pixel waits until the picture is finished. The first one also prepares everything.
+  // Reading a pixel waits until the picture is finished. The first one still prepares something.
   function isTooSlow() {
     const pixel = new Uint8Array(4);
     const times = [0, 1, 2, 3].map(() => {
@@ -224,7 +224,20 @@ export function widthAt(along, length) {
   return neck * Math.sin((tail * Math.PI) / 2);
 }
 
-function createProgram(gl, vertex, fragment, places = {}) {
+// The graphics card prepares all programs at once. Asking for one before it is ready would hold the whole page.
+async function createPrograms(gl, sources) {
+  const parallel = gl.getExtension("KHR_parallel_shader_compile");
+  const programs = Object.entries(sources).map(([name, source]) => [name, startProgram(gl, ...source)]);
+  const isReady = ([, program]) => !parallel || gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR);
+  while (!programs.every(isReady)) {
+    await new Promise((done) => {
+      setTimeout(done, 10);
+    });
+  }
+  return Object.fromEntries(programs.map(([name, program]) => [name, readProgram(gl, program)]));
+}
+
+function startProgram(gl, vertex, fragment, places = {}) {
   const program = gl.createProgram();
   for (const [kind, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
     const shader = gl.createShader(kind);
@@ -236,6 +249,10 @@ function createProgram(gl, vertex, fragment, places = {}) {
     gl.bindAttribLocation(program, at, name);
   }
   gl.linkProgram(program);
+  return program;
+}
+
+function readProgram(gl, program) {
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
     const logs = gl.getAttachedShaders(program).map((shader) => gl.getShaderInfoLog(shader));
     throw new Error([gl.getProgramInfoLog(program), ...logs].join(" "));

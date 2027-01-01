@@ -46,6 +46,7 @@ export function createPlay({ holder, board, saved, onChange }) {
   let floor = null;
   let canvas = null;
   let frameId = 0;
+  let closed = false;
   let last = 0;
   let waited = 0; // ms since the last tick
   let bite = null; // the fruit that the head reaches in this tick
@@ -445,19 +446,19 @@ export function createPlay({ holder, board, saved, onChange }) {
     }
   }
 
-  function openFloor(create) {
+  async function openFloor(create) {
     canvas?.remove();
     canvas = document.createElement("canvas");
     canvas.setAttribute("aria-hidden", "true");
     holder.append(canvas);
     canvas.width = Math.round(innerWidth * box.ratio);
     canvas.height = Math.round(innerHeight * box.ratio);
-    floor = create(canvas);
+    floor = await create(canvas);
   }
 
   function useFlatFloor(reason) {
     console.info("The floor is drawn flat:", reason);
-    openFloor(createFlatFloor);
+    return openFloor(createFlatFloor);
   }
 
   function movePointer(event) {
@@ -466,22 +467,32 @@ export function createPlay({ holder, board, saved, onChange }) {
     }
   }
 
-  showStart();
-  try {
-    openFloor((target) => createFloor(target, createView(0, 1, 0)));
-    canvas.addEventListener("webglcontextlost", () => {
-      if (frameId) {
-        useFlatFloor("the graphics card is gone");
+  // The page already works while the floor is prepared.
+  async function openFirstFloor() {
+    try {
+      await openFloor((target) => createFloor(target, createView(0, 1, 0)));
+      canvas.addEventListener("webglcontextlost", () => {
+        if (frameId) {
+          useFlatFloor("the graphics card is gone");
+        }
+      });
+    } catch (error) {
+      if (!closed) {
+        await useFlatFloor(error.message);
       }
-    });
-  } catch (error) {
-    useFlatFloor(error.message);
+    }
+    if (!closed) {
+      fit(); // the window may have another size by now
+      frameId = requestAnimationFrame(frame);
+    }
   }
+
+  showStart();
+  openFirstFloor();
   const watcher = new ResizeObserver(resize);
   watcher.observe(board);
   addEventListener("resize", resize);
   addEventListener("pointermove", movePointer, { passive: true });
-  frameId = requestAnimationFrame(frame);
   tell();
 
   return {
@@ -550,6 +561,7 @@ export function createPlay({ holder, board, saved, onChange }) {
       tell();
     },
     close() {
+      closed = true;
       cancelAnimationFrame(frameId);
       frameId = 0;
       watcher.disconnect();
