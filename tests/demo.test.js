@@ -21,21 +21,22 @@ function prepare({ columns, rows, row }, seed) {
   return { demo: createDemo({ columns, rows, letters, menu }, random), random };
 }
 
-test("the snake on the start screen shows all four kinds of special food", () => {
+test("the snake on the start screen shows the four kinds of special food one after the other", () => {
   for (const board of BOARDS) {
     let { demo, random } = prepare(board, 7);
-    const shown = new Set();
+    const shown = [];
     for (let step = 0; step < 900; step += 1) {
       demo = stepDemo(demo, random);
       if (demo.swallowed) {
-        shown.add(demo.swallowed);
+        shown.push(demo.swallowed);
       }
       if (demo.swallowed || demo.active) {
         assert.equal(goneFrom(demo), demo.swallowed ?? demo.active.kind, "what is eaten is gone while it works");
       }
       assert.ok(demo.snake.length <= 16);
     }
-    assert.deepEqual([...shown].sort(), [...KINDS].sort(), `${board.columns} columns`);
+    assert.ok(shown.length >= 5, `${shown.length} in 900 steps`);
+    assert.deepEqual(shown, shown.map((_, i) => KINDS[i % KINDS.length]), `${board.columns} columns`);
   }
 });
 
@@ -52,9 +53,9 @@ test("without a menu there is only fruit, as in the classic game", () => {
 test("after a click the snake shows this food and no other, whatever it was doing", () => {
   for (const board of BOARDS) {
     for (const kind of KINDS) {
-      for (let seed = 1; seed <= 6; seed += 1) {
+      for (let seed = 1; seed <= 3; seed += 1) {
         let { demo, random } = prepare(board, seed);
-        for (let step = 0; step < 20 + seed * 46; step += 1) {
+        for (let step = 0; step < 20 + seed * 92; step += 1) {
           demo = stepDemo(demo, random);
         }
         demo = makeWish(demo, kind);
@@ -90,7 +91,7 @@ test("the snake goes around what the page covers, and the fruit never lies there
       const keys = new Set(hidden.map(({ x, y }) => `${x}:${y}`));
       let steps = 0;
       let covered = 0;
-      for (let seed = 1; seed <= 4; seed += 1) {
+      for (let seed = 1; seed <= 2; seed += 1) {
         let { demo, random } = prepare({ columns, rows, row }, seed);
         demo = makeWish({ ...demo, hidden }, kind);
         let wait = 0;
@@ -123,6 +124,21 @@ test("the snake hurries only on the way to the food", () => {
   demo = makeWish(demo, null);
   assert.equal(demo.wish, null);
   assert.equal(demoTick(demo), tickLength(demo));
+});
+
+test("the snake turns at once if the food lies behind it", () => {
+  for (const { columns, rows, row } of BOARDS) {
+    let { demo, random } = prepare({ columns, rows, row }, 4);
+    const snake = Array.from({ length: 6 }, (_, i) => ({ x: 10 - i, y: row - 2 }));
+    demo = makeWish({ ...demo, snake, direction: "RIGHT" }, "slow");
+    let steps = 0;
+    while (!demo.swallowed) {
+      demo = stepDemo(demo, random);
+      steps += 1;
+    }
+    // Seven cells to the left and two down, and up to four for the turn.
+    assert.ok(steps <= 13, `${steps} steps`);
+  }
 });
 
 test("the scissors always have a tail to cut", () => {

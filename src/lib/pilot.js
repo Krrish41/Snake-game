@@ -4,6 +4,7 @@ import { isInsideItself } from "./abilities.js";
 import { toCellKey } from "./snakeGame.js";
 
 const DETOUR = 6; // a cell that it should avoid counts as so many more
+const NECK = 6; // so many cells of its own it avoids, with more of them a long snake curls up and gets stuck
 
 const WAYS = {
   UP: { x: 0, y: -1 },
@@ -20,13 +21,14 @@ function chooseTarget(state, isGhost) {
   return state.special ?? state.food;
 }
 
-// Takes the free cell that is nearest to the target, unless that leads into a pocket too small for the snake.
+// Takes the free cell from which the way to the target is shortest, unless that leads into a pocket too small for the snake.
 // It goes around the cells in `avoid` if there is a way.
 export function chooseDirection(state) {
   const isGhost = [state.active?.kind, state.swallowed].includes("ghost");
   const target = chooseTarget(state, isGhost);
-  const taken = new Set((isGhost ? [state.snake[1]] : state.snake.slice(0, -1)).map(toCellKey));
-  const wayFrom = state.avoid?.length && target ? measureWays(target, state) : (cell) => distance(cell, target);
+  const body = isGhost ? [state.snake[1]] : state.snake.slice(0, -1);
+  const taken = new Set(body.map(toCellKey));
+  const wayFrom = target ? measureWays(target, state, [...body.slice(0, NECK), ...(state.avoid ?? [])]) : () => 0;
   const isFree = (cell) =>
     cell.x >= 0 && cell.y >= 0 && cell.x < state.columns && cell.y < state.rows && !taken.has(toCellKey(cell));
 
@@ -43,13 +45,10 @@ export function chooseDirection(state) {
   return choices[0]?.direction ?? state.direction;
 }
 
-function distance(cell, food) {
-  return food ? Math.abs(cell.x - food.x) + Math.abs(cell.y - food.y) : 0;
-}
-
-// The shortest way from every cell to the target, as if the snake itself weren't there. The first cell counts, too.
+// The shortest way from every cell to the target. It can lead through the cells in `avoid`, among them the neck of
+// the snake, because that moves on. But they count more, otherwise it would run on and hope to turn back through itself.
 // `waiting` holds the cells by the length of their way, so that the nearest ones come first.
-function measureWays(target, { columns, rows, avoid }) {
+function measureWays(target, { columns, rows }, avoid) {
   const costs = new Array(columns * rows).fill(1);
   for (const { x, y } of avoid) {
     costs[y * columns + x] += DETOUR;

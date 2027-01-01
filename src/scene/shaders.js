@@ -363,7 +363,9 @@ ${list("GLAZE_DARK", FIELDS.map(({ dark }) => dark))}
 ${list("GLAZE_BRIGHT", FIELDS.map(({ bright }) => bright))}
 ${list("LETTERS", FIELDS.map(({ letter }) => letter))}
 ${list("WALLS", FIELDS.map(({ wall }) => wall))}
-const float TOP = 1.3;
+const float TOP = 1.5, GROUND = -1.0;         // the look goes down from here to there
+const float HALF = 0.485, CORNER = 0.12;      // half the width of a tile, and the radius of its corners
+const float INNER = HALF - CORNER;
 
 float hash(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -392,34 +394,65 @@ vec3 glazeAt(int field, vec2 q, float own) {
 }
 vec3 lightAt(sampler2D map, vec2 q) { return texture(map, (q + uMargin) / (uBoard + 2.0 * uMargin)).rgb; }
 
+// How far a place is outside of a tile around 0 0, below zero inside.
+float edgeAt(vec2 f) { return length(max(abs(f) - INNER, 0.0)) - CORNER; }
+
+// When a line meets the side of a tile around 0 0. It starts outside.
+float meet(vec2 from, vec2 dir) {
+  vec2 middle = -from / dir, reach = HALF / abs(dir);
+  float at = max(middle.x - reach.x, middle.y - reach.y);
+  if (at > min(middle.x + reach.x, middle.y + reach.y)) return 1e6;
+  vec2 f = from + dir * at;
+  if (min(abs(f.x), abs(f.y)) <= INNER) return at;
+  f -= sign(f) * INNER;
+  float a = dot(dir, dir), b = dot(f, dir), inside = b * b - a * (dot(f, f) - CORNER * CORNER);
+  return inside < 0.0 ? 1e6 : at - (b + sqrt(inside)) / a;
+}
+
+// How open the side of a tile is at this height: 1 above its neighbour, 0 down in the gap between the two.
+float openAt(vec2 id, vec2 n, float height) {
+  vec2 beside = vec2(tileAt(id + vec2(sign(n.x), 0.0)).x, tileAt(id + vec2(0.0, sign(n.y))).x);
+  return dot(1.0 - smoothstep(0.0, 0.04, beside - height), n * n);
+}
+
 void main() {
   vec2 p = (vec2(gl_FragCoord.x, uBox.w - gl_FragCoord.y) - uBox.xy) / uBox.z;
 
-  // The look goes down from TOP, from tile to tile, until it meets the top or the side of one.
+  // Every tile is a block with round corners. The look goes down from TOP, from cell to cell, until it meets
+  // the top or the side of one, or the ground in the gap between them. The wall around the board has no gaps.
   vec2 way = (uEye - p) / uFar;
   vec2 dir = -way;
   dir = mix(dir, vec2(1e-5), lessThan(abs(dir), vec2(1e-5)));
-  vec2 q = p + way * TOP;
-  vec2 id = floor(q);
+  vec2 start = p + way * TOP;
+  vec2 id = floor(start);
   vec2 turn = sign(dir);
   vec2 stride = 1.0 / abs(dir);
-  vec2 next = (mix(q - id, id + 1.0 - q, greaterThan(dir, vec2(0.0)))) * stride;
+  vec2 next = (mix(start - id, id + 1.0 - start, greaterThan(dir, vec2(0.0)))) * stride;
   vec2 side = vec2(0.0);
   vec4 tile = tileAt(id);
   float gone = 0.0;
-  bool onSide = false;
+  bool onTop = false, onSide = false;
   for (int i = 0; i < 9; i++) {
-    if (i > 0 && tile.x > TOP - gone) { onSide = true; break; }
-    float leave = min(next.x, next.y);
-    if (tile.x >= TOP - leave) { gone = TOP - tile.x; break; }
+    float leave = min(min(next.x, next.y), TOP - GROUND);
+    float under = max(TOP - tile.x, 0.0); // from here on the look is lower than the top
+    if (under < leave) {
+      bool isWall = isOutside(id);
+      vec2 from = start - id - 0.5;
+      if (under >= gone && (isWall || edgeAt(from + dir * under) < 0.0)) { onTop = true; gone = under; break; }
+      float at = isWall ? gone : meet(from, dir);
+      if (at >= max(under, gone) && at < leave) { onSide = true; gone = at; break; }
+    }
     gone = leave;
+    if (gone >= TOP - GROUND) break;
     if (next.x < next.y) { id.x += turn.x; next.x += stride.x; side = vec2(-turn.x, 0.0); }
     else { id.y += turn.y; next.y += stride.y; side = vec2(0.0, -turn.y); }
     tile = tileAt(id);
   }
   float height = TOP - gone;
-  q = p + way * height;
+  vec2 q = p + way * height;
   bool wall = isOutside(id);
+  vec2 f = q - id - 0.5;
+  vec2 over = sign(f) * max(abs(f) - INNER, 0.0);
 
   float own = hash(id + 3.7);
   int field = fieldAt(clamp(id, vec2(0.0), uBoard - 1.0));
@@ -430,12 +463,22 @@ void main() {
   float lampLight = uLamp.z * exp(-dot(lamp, lamp) / 7.0);
   vec3 c;
   if (onSide) {
-    float foot = isOutside(id + side) ? uWall : tileAt(id + side).x;
+    float open = 1.0;
+    if (!wall) {
+      side = normalize(over);
+      open = openAt(id, side, height);
+    }
+    float foot = tileAt(id + (abs(side.x) > abs(side.y) ? vec2(sign(side.x), 0.0) : vec2(0.0, sign(side.y)))).x;
     float up = clamp((height - foot) / max(tile.x - foot, 0.05), 0.0, 1.0);
     vec3 light = lightAt(uWide, q + side * 0.55) * 1.7 + lightAt(uNear, q + side * 0.35) * 1.1;
     c = stone * (light * (0.55 + 0.45 * up) + vec3(0.05, 0.07, 0.075) * (0.6 - 0.5 * dot(side, vec2(0.55, 0.8))));
     c += stone * lampLight * max(0.0, dot(side, normalize(lamp + 1e-4)));
     c += stone * vec3(0.9, 1.0, 0.9) * 0.05 * smoothstep(0.85, 1.0, up);
+    // A round corner gets dark where it turns away, so that its outline is soft.
+    if (!wall) open *= mix(1.0, smoothstep(0.0, 0.5, dot(side, normalize(way))), smoothstep(0.0, 0.3, min(abs(side.x), abs(side.y))));
+    c *= mix(0.12, 1.0, open);
+  } else if (!onTop) {
+    c = stone * (lightAt(uWide, q) + 0.1) * 0.12;
   } else if (wall) {
     vec2 rough = vec2(noise(q * 9.0), noise(q * 9.0 + 40.0)) - 0.5;
     c = stone * (lightAt(uWide, q + rough * 0.3) * 0.8 + vec3(0.12, 0.17, 0.175) + lampLight * 0.8);
@@ -444,10 +487,7 @@ void main() {
     float rim = smoothstep(0.1, 0.0, length(out2));
     c += (lightAt(uWide, q) * 0.8 + vec3(0.05, 0.085, 0.08)) * rim;
   } else {
-    vec2 f = fract(q) - 0.5;
-    vec2 over = sign(f) * max(abs(f) - 0.345, 0.0);
-    float edge = length(over) - 0.12;
-    vec2 bevel = over / 0.12;
+    vec2 bevel = over / CORNER;
     vec2 wavy = vec2(noise(q * 3.1 + id * 7.0), noise(q * 3.1 + id * 7.0 + 30.0)) - 0.5;
     vec2 tilt = (vec2(own, hash(id + 9.1)) - 0.5) * 0.34 + wavy * 0.3;
     float web = 0.0;
@@ -457,7 +497,6 @@ void main() {
       web = pow(1.0 - abs(noise(q * 2.3 + flow * 1.6 + uTime * 0.25) - 0.5) * 2.0, 9.0) * (1.0 - tile.y);
     }
     vec2 n = bevel * 0.85 + tilt * (1.0 - length(bevel) * 0.6);
-    float gap = smoothstep(0.012, 0.035, edge);
 
     vec3 wide = lightAt(uWide, q + n * 0.9);
     vec3 near = lightAt(uNear, q + n * 1.15);
@@ -474,7 +513,13 @@ void main() {
     float after = tile.z * tile.z;
     c += mix(TRAILS[int(uSkin.y)], HEADS[int(uSkin.y)], after * 0.6) * after * 0.42 * smoothstep(0.75, 0.0, length(f) - after * 0.3);
     c += (FRUIT * max(tile.w, 0.0) + CREAM * max(-tile.w, 0.0) * 1.5) * (0.2 + 0.5 * length(bevel));
-    c *= 1.0 - gap * 0.88;
+
+    // The edge is soft, except where the side of the same tile goes on below it.
+    float edge = smoothstep(-1.5 / uBox.z, 0.0, edgeAt(f));
+    if (edge > 0.0) {
+      vec2 outward = normalize(over);
+      c *= 1.0 - 0.88 * edge * (1.0 - openAt(id, outward, height - 0.05) * step(0.0, dot(outward, way)));
+    }
   }
 
   c += lightAt(uWide, p) * 0.05; // a little haze around the light

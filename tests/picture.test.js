@@ -45,14 +45,16 @@ test("name and score fit on every board, or are left out", () => {
   assert.ok(layOutText("137", { columns: 15, rows: 23 }).length > 0);
 });
 
-test("the snake on the start screen finds fruit and stays alive for a while", () => {
-  let random = 1;
-  const nextRandom = () => (random = (random * 16807) % 2147483647) / 2147483647;
-  let state = runGame(createInitialGameState({ columns: 26, rows: 15, randomValue: nextRandom() }));
-  for (let tick = 0; tick < 1500; tick += 1) {
-    state = advanceGame(queueDirection(state, chooseDirection(state)), nextRandom());
+test("a snake as long as on the start screen finds fruit and stays alive", () => {
+  for (let seed = 1; seed <= 6; seed += 1) {
+    let random = seed;
+    const nextRandom = () => (random = (random * 16807) % 2147483647) / 2147483647;
+    let state = runGame(createInitialGameState({ columns: 26, rows: 15, randomValue: nextRandom() }));
+    for (let tick = 0; tick < 1000; tick += 1) {
+      state = advanceGame(queueDirection(state, chooseDirection(state)), nextRandom());
+      state = { ...state, snake: state.snake.slice(0, 16) };
+    }
+    assert.equal(state.status, "running");
+    assert.ok(state.score > 40, `only ${state.score} fruits`);
   }
-
-  assert.equal(state.status, "running");
-  assert.ok(state.score > 30, `only ${state.score} fruits`);
 });

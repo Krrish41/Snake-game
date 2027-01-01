@@ -29,8 +29,9 @@ export const demoTick = (demo) => (demo.hurries ? HURRY_MS : tickLength(demo));
 export function stepDemo(demo, random = Math.random) {
   const gone = goneFrom(demo);
   const there = demo.menu.filter(({ kind }) => kind !== gone);
-  const others = demo.wish ? there.filter(({ kind }) => kind !== demo.wish) : [];
-  const direction = chooseDirection({ ...demo, special: gone ? null : nextOnMenu(demo), avoid: [...others, ...demo.hidden] });
+  const goal = gone ? null : nextOnMenu(demo);
+  const others = there.filter((food) => food !== goal);
+  const direction = chooseDirection({ ...demo, special: goal, avoid: [...others, ...demo.hidden] });
   let next = advanceRound(queueDirection(demo, direction), { random });
   if (next.status !== "running") {
     return createDemo(demo, random);
