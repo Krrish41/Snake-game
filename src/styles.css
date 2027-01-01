@@ -1,6 +1,6 @@
 @font-face {
-  font-family: "Jersey 20";
-  src: url("./fonts/jersey-20.woff2") format("woff2");
+  font-family: "Snake Blocks";
+  src: url("./fonts/snake-blocks.woff2") format("woff2");
   font-display: swap;
 }
 
@@ -22,7 +22,7 @@ body {
   min-width: 320px;
   background: var(--wall);
   color: var(--cream);
-  font: 400 1.4375rem/1.2 "Jersey 20", system-ui, sans-serif;
+  font: 400 1.4375rem/1.2 "Snake Blocks", system-ui, sans-serif;
 }
 
 .floor canvas {

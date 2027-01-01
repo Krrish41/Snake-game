@@ -77,4 +77,4 @@ There is no sound. A larger window has a larger board, so best scores of two dev
 
 ## License
 
-My code is under the [MIT License](LICENSE). The font Jersey 20 has its own license in `src/fonts/`.
+My code is under the [MIT License](LICENSE). The font is Jersey 20 with a redrawn y and has its own license in `src/fonts/`.

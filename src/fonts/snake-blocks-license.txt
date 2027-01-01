@@ -1,3 +1,5 @@
+Snake Blocks is Jersey 20 (version 1.001) with another letter y. Changed by Krrish Ranjan in 2027.
+
 Copyright 2023 The Soft Type Project Authors (https://github.com/scfried/soft-type-jersey)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
