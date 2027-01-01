@@ -512,6 +512,10 @@ button:disabled {
   button.score--missions:hover {
     color: var(--lime);
   }
+
+  .bottom a:hover {
+    color: var(--cream);
+  }
 }
 
 button.score--missions {
@@ -602,8 +606,8 @@ button.score--missions {
 .bottom a {
   display: inline-block;
   padding: 0.75rem 0;
-  color: inherit;
-  text-underline-offset: 0.25em;
+  color: #a9bdb4;
+  text-decoration: none;
 }
 
 /* Phones and tablets */
@@ -776,7 +780,7 @@ button.score--missions {
   .tile {
     min-width: 0;
     min-height: 3.25rem;
-    padding: 0 1.5rem;
+    padding: 0.125rem 1.5rem 0;
     font-size: 1.625rem;
   }
 
@@ -837,7 +841,7 @@ button.score--missions {
   .tile {
     min-width: 7rem;
     min-height: 2.75rem;
-    padding: 0 1rem;
+    padding: 0.0625rem 1rem 0;
     font-size: 1.5rem;
   }
 

@@ -350,7 +350,7 @@ function App() {
             {isMissions && status === "running" ? `${done.length} of ${MISSIONS.length} missions done.` : describe({ status, outcome: game?.outcome })}
           </p>
           <p>
-            Snake, <a href="https://github.com/Krrish41/Snake-game">code on GitHub</a>
+            <a href="https://github.com/Krrish41/Snake-game">Snake, code on GitHub</a>
           </p>
         </footer>
       </main>
