@@ -1,5 +1,6 @@
-// Steers the snake on the start screen, where nobody plays yet.
+// Steers the snake on the start screen, where nobody plays yet. See demo.js.
 
+import { isInsideItself } from "./abilities.js";
 import { toCellKey } from "./snakeGame.js";
 
 const WAYS = {
@@ -9,9 +10,19 @@ const WAYS = {
   RIGHT: { x: 1, y: 0 },
 };
 
-// Takes the free cell that is nearest to the food, unless that leads into a pocket too small for the snake.
+// Special food comes first. A ghost goes straight through its own middle, to show that it can.
+function chooseTarget(state, isGhost) {
+  if (isGhost && !isInsideItself(state)) {
+    return state.snake[Math.floor(state.snake.length / 2)];
+  }
+  return state.special ?? state.food;
+}
+
+// Takes the free cell that is nearest to the target, unless that leads into a pocket too small for the snake.
 export function chooseDirection(state) {
-  const taken = new Set(state.snake.slice(0, -1).map(toCellKey));
+  const isGhost = [state.active?.kind, state.swallowed].includes("ghost");
+  const target = chooseTarget(state, isGhost);
+  const taken = new Set((isGhost ? [state.snake[1]] : state.snake.slice(0, -1)).map(toCellKey));
   const isFree = (cell) =>
     cell.x >= 0 && cell.y >= 0 && cell.x < state.columns && cell.y < state.rows && !taken.has(toCellKey(cell));
 
@@ -21,7 +32,7 @@ export function chooseDirection(state) {
     .map((choice) => ({
       ...choice,
       room: Math.min(countRoom(choice.cell, isFree, state.snake.length), state.snake.length),
-      way: distance(choice.cell, state.food) + (choice.direction === state.direction ? 0 : 0.5),
+      way: distance(choice.cell, target) + (choice.direction === state.direction ? 0 : 0.5),
     }))
     .sort((a, b) => b.room - a.room || a.way - b.way);
 

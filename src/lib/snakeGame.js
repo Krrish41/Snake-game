@@ -20,10 +20,12 @@ function clampRandom(randomValue) {
   return Math.max(0, Math.min(randomValue, 0.999999));
 }
 
-function buildSnake({ columns, rows }) {
+// The snake in the middle of the board, and the two cells behind it.
+function buildSnake({ columns, rows, direction }) {
+  const way = DIRECTIONS[direction];
   const x = Math.floor(columns / 2);
   const y = Math.floor(rows / 2);
-  return [0, 1, 2].map((behind) => ({ x: x - behind, y }));
+  return [0, 1, 2, 3, 4].map((behind) => ({ x: x - behind * way.x, y: y - behind * way.y }));
 }
 
 export function toCellKey(cell) {
@@ -34,12 +36,14 @@ export function sameCell(a, b) {
   return !!a && !!b && a.x === b.x && a.y === b.y;
 }
 
-export function placeFood({ columns, rows }, snake, randomValue = Math.random()) {
-  const occupied = new Set(snake.map(toCellKey));
+// `margin` keeps the food away from the walls, as long as there is room. `special` is a cell that is taken, too.
+export function placeFood(board, snake, randomValue = Math.random()) {
+  const { columns, rows, margin = 0, special = null } = board;
+  const occupied = new Set([...snake, ...(special ? [special] : [])].map(toCellKey));
   const freeCells = [];
 
-  for (let y = 0; y < rows; y += 1) {
-    for (let x = 0; x < columns; x += 1) {
+  for (let y = margin; y < rows - margin; y += 1) {
+    for (let x = margin; x < columns - margin; x += 1) {
       const cell = { x, y };
       if (!occupied.has(toCellKey(cell))) {
         freeCells.push(cell);
@@ -48,7 +52,7 @@ export function placeFood({ columns, rows }, snake, randomValue = Math.random())
   }
 
   if (!freeCells.length) {
-    return null;
+    return margin || special ? placeFood({ columns, rows }, snake, randomValue) : null;
   }
 
   const index = Math.floor(clampRandom(randomValue) * freeCells.length);
@@ -56,18 +60,18 @@ export function placeFood({ columns, rows }, snake, randomValue = Math.random())
 }
 
 export function createInitialGameState(options = {}) {
-  const { columns, rows } = { ...DEFAULT_BOARD, ...options };
-  const snake = buildSnake({ columns, rows });
-  const tail = snake.at(-1);
+  const { columns, rows, direction = "RIGHT" } = { ...DEFAULT_BOARD, ...options };
+  const cells = buildSnake({ columns, rows, direction });
+  const snake = cells.slice(0, 3);
 
   return {
     columns,
     rows,
     snake,
     // The cells that the tail left last, newest first. The picture needs them to move the tail smoothly.
-    left: [1, 2].map((behind) => ({ x: tail.x - behind, y: tail.y })),
+    left: cells.slice(3),
     grew: false,
-    direction: "RIGHT",
+    direction,
     turns: [],
     food: placeFood({ columns, rows }, snake, options.randomValue ?? Math.random()),
     score: 0,
@@ -163,7 +167,8 @@ export function advanceGame(state, randomValue = Math.random()) {
   const bodyToCheck = ateFood
     ? state.snake
     : state.snake.slice(0, state.snake.length - 1);
-  const collidedWithBody = bodyToCheck.some((segment) => sameCell(segment, nextHead));
+  const isGhost = state.active?.kind === "ghost"; // see abilities.js
+  const collidedWithBody = !isGhost && bodyToCheck.some((segment) => sameCell(segment, nextHead));
 
   if (collidedWithBody) {
     return {

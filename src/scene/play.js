@@ -1,148 +1,256 @@
 // Runs the game: counts the ticks, moves the picture between them, and tells the page when something changed.
 
-import { chooseDirection } from "../lib/pilot.js";
-import { TICK_MS, advanceGame, createInitialGameState, getNextDirection, pauseGame, queueDirection, runGame } from "../lib/snakeGame.js";
+import { KINDS, advanceRound, tickLength, withAbilities } from "../lib/abilities.js";
+import { createDemo, menuOf, stepDemo } from "../lib/demo.js";
+import { openMissions, readTick, stepMissions, wishesOf } from "../lib/missions.js";
+import { TICK_MS, advanceGame, createInitialGameState, getNextDirection, pauseGame, placeFood, queueDirection, runGame } from "../lib/snakeGame.js";
 import { tracePath } from "../lib/snakePath.js";
-import { canFit } from "../lib/tileText.js";
+import { canFit, layOutText } from "../lib/tileText.js";
+import { REWARDS, SPECIALS } from "../lib/wardrobe.js";
 import { createFlatFloor } from "./flatFloor.js";
 import { createFloor } from "./floor.js";
 import { createStage } from "./stage.js";
 
 const TILES_ON_SHORT_SIDE = 15;
-const BUTTON_ROWS = 4; // rows at the lower edge that the button on the start screen covers
+const TITLE_COLUMNS = 22; // the start screen needs so many for the name of the game
 const MOST_COLUMNS = 30;
 const MOST_ROWS = 26;
+const MOST_ROWS_AT_START = 44;
 const FEWEST = 10;
 const BITE_AT = 0.5; // the part of a tick after which the mouth reaches the fruit
-const DEMO_LENGTH = 16;
-const clamp = (value, least, most) => Math.min(most, Math.max(least, value));
+const MENU_STEP = 5; // columns between two kinds of special food on the start screen
+const MENU_PX = 28; // their smallest size, small tiles on a phone would hide what they are
+const LABEL_PX = 26;
+const MOST_RINGS = 8;
+const RING_GAP = 0.45; // cells, on a short snake
+const BREAKS_IN = 0.8; // seconds, for a tail that was thrown off
+const WARNS_MS = 2000; // so long before it goes, special food begins to blink
 
-export function createPlay({ holder, board, onChange }) {
+const clamp = (value, least, most) => Math.min(most, Math.max(least, value));
+// The part of a distance that is covered after `passed` seconds. It doesn't depend on the number of pictures.
+const ease = (passed, speed) => 1 - Math.exp(-passed * speed);
+const isSameSize = (a, b) => a.columns === b.columns && a.rows === b.rows;
+
+// `saved` is what the page kept from the last visit: { done, look, mode }.
+export function createPlay({ holder, board, saved, onChange }) {
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let { look, mode } = saved;
+  let tasks = openMissions(saved.done);
+  let won = 0; // missions that this round finished
   let box;
   let stage;
   let game;
   let demo; // the snake on the start screen
+  let places = []; // where the special food lies there
   let floor = null;
   let canvas = null;
   let frameId = 0;
   let last = 0;
   let waited = 0; // ms since the last tick
   let bite = null; // the fruit that the head reaches in this tick
-  let food = { key: "", born: 0 };
+  let specialBite = null;
+  let lost = null; // the part of the tail that falls to pieces
+  let fruit = { key: "", x: 0, y: 0, born: 0 };
+  let births = new Map(); // since when each special food lies there
+  let shownOff = null; // the kind that works on the start screen
   let angle = 0;
-  const look = { open: 0, tongue: 0, blink: 0, bob: 0 };
+  let pace = 1; // in slow time the whole picture slows down
+  const charge = { color: [0, 0, 0], rings: 0, gap: 1, ghost: 0 };
+  const face = { open: 0, tongue: 0, blink: 0, bob: 0 };
   const pointer = { x: 0, y: 0, moved: -1e9, light: 0 };
   const lean = { x: 0, y: 0 };
 
+  const isIdle = () => game.status === "idle";
+  const shown = () => (isIdle() ? demo : game);
+
+  // With `isNow` the page is laid out before this returns.
+  const tell = (isNow = false) => onChange({ game, tasks, won, look, mode, menu: placeLabels(), shownOff }, isNow);
+
   // The board fills the free part of the window with square tiles.
-  function chooseBoard() {
+  function chooseBoard(isStart) {
     const { width, height } = board.getBoundingClientRect();
-    const cell = Math.min(width, height) / TILES_ON_SHORT_SIDE;
-    return { columns: clamp(Math.floor(width / cell + 0.01), FEWEST, MOST_COLUMNS), rows: clamp(Math.floor(height / cell + 0.01), FEWEST, MOST_ROWS) };
+    const fitting = Math.min(width, height) / TILES_ON_SHORT_SIDE;
+    const cell = isStart ? Math.min(fitting, width / TITLE_COLUMNS) : fitting;
+    return {
+      columns: clamp(Math.floor(width / cell + 0.01), FEWEST, MOST_COLUMNS),
+      rows: clamp(Math.floor(height / cell + 0.01), FEWEST, isStart ? MOST_ROWS_AT_START : MOST_ROWS),
+    };
   }
 
-  function reset() {
-    const size = chooseBoard();
-    stage = createStage({ ...size, still });
-    game = createInitialGameState(size);
-    startDemo();
-    showTitle();
+  // If the size stays, the floor stays, and the letters sink into it.
+  function prepareStage(size) {
+    if (!stage || !isSameSize(stage, size)) {
+      stage = createStage({ ...size, still, look });
+    }
+    stage.revive();
+    waited = 0;
+    bite = null;
+    specialBite = null;
+    lost = null;
+    fruit.key = "";
+    births.clear();
     fit();
   }
 
-  function startDemo() {
-    demo = runGame(createInitialGameState(stage));
-    demo.food = pickDemoFood();
-    waited = 0;
-    stage.revive();
+  function showStart() {
+    const size = chooseBoard(true);
+    const from = stage && isSameSize(stage, size) ? { x: size.columns / 2, y: size.rows / 2 } : null;
+    prepareStage(size);
+    game = createInitialGameState(size);
+
+    const start = layOutStart(size);
+    places = start.places;
+    stage.write("SNAKE", "title", from, start.free);
+    demo = createDemo({ ...size, letters: layOutText("SNAKE", size, start.free), menu: mode === "missions" ? places : [] });
     if (still) {
       for (let i = 0; i < 60; i += 1) {
-        stepDemo();
+        demo = stepDemo(demo);
       }
     }
   }
 
-  function showTitle() {
-    const hasRoom = canFit("SNAKE", stage, BUTTON_ROWS);
-    board.toggleAttribute("data-crowded", !hasRoom);
-    stage.write("SNAKE", "title", null, hasRoom ? BUTTON_ROWS : 0);
-  }
-
-  // On the start screen the fruit lies on the letters, so that the light passes them.
-  function pickDemoFood() {
-    const taken = new Set(demo.snake.map(({ x, y }) => `${x}:${y}`));
-    const cells = [];
-    for (let i = 0; i < stage.columns * stage.rows; i += 1) {
-      const cell = { x: i % stage.columns, y: Math.floor(i / stage.columns) };
-      if (stage.isLetter(cell) && !taken.has(`${cell.x}:${cell.y}`)) {
-        cells.push(cell);
-      }
+  // The name stands above the special food, and that above the buttons. `free` rows at the lower edge are not for the name.
+  function layOutStart(size) {
+    const cell = box.cell / box.ratio;
+    const buttons = board.querySelector("[data-start]").getBoundingClientRect();
+    const covered = Math.ceil((box.top / box.ratio + cell * size.rows - buttons.top) / cell);
+    const row = size.rows - covered - Math.ceil(LABEL_PX / cell) - 2;
+    const first = Math.floor((size.columns - MENU_STEP * KINDS.length) / 2) + 2;
+    const scale = clamp(MENU_PX / (cell * 0.8), 1, 2);
+    if (canFit("SNAKE", size, size.rows - row + 1)) {
+      return { places: KINDS.map((kind, i) => ({ kind, x: first + i * MENU_STEP, y: row, scale })), free: size.rows - row + 1 };
     }
-    return cells.length ? cells[Math.floor(Math.random() * cells.length)] : demo.food;
+    return { places: [], free: canFit("SNAKE", size, covered) ? covered : 0 };
   }
 
-  function stepDemo() {
-    const before = demo;
-    demo = advanceGame(queueDirection(demo, chooseDirection(demo)));
-    if (demo.status !== "running") {
-      startDemo();
-    } else if (demo.grew) {
-      demo = { ...demo, food: pickDemoFood() };
-      if (demo.snake.length > DEMO_LENGTH) {
-        demo = { ...demo, snake: demo.snake.slice(0, -1), left: [demo.snake.at(-1), before.left[0]], grew: false };
-      }
+  // Where the page writes the names of the special food, in pixels on the board.
+  function placeLabels() {
+    if (!demo || !isIdle()) {
+      return [];
     }
+    const { left, top } = board.getBoundingClientRect();
+    return demo.menu.map(({ kind, x, y, scale }) => ({
+      kind,
+      left: Math.round((box.left + (x + 0.5) * box.cell) / box.ratio - left),
+      top: Math.round((box.top + (y + 0.5 + 0.5 * scale) * box.cell) / box.ratio - top),
+    }));
   }
 
-  const isDemo = () => game.status === "idle";
-  const shown = () => (isDemo() ? demo : game);
+  // The page makes room for the round first, then the board is measured.
+  function begin(direction) {
+    game = { ...game, status: "running", outcome: null };
+    won = 0;
+    tell(true);
 
-  // Every change of the game goes through here.
+    const size = chooseBoard(false);
+    prepareStage(size);
+    tasks = openMissions(tasks.done);
+    game = runGame(createInitialGameState({ ...size, direction }));
+    if (mode === "missions") {
+      const { margin } = wishesOf(tasks);
+      game = { ...withAbilities(game), margin };
+      game.food = placeFood(game, game.snake);
+    }
+    const head = game.snake[0];
+    stage.write("0", "score", head);
+    stage.addWave(head, { height: 0.4, speed: 15, heat: 0 });
+    tell();
+  }
+
+  function backToStart() {
+    game = { ...game, status: "idle", outcome: null, score: 0 };
+    won = 0;
+    tasks = openMissions(tasks.done);
+    tell(true);
+    showStart();
+    tell();
+  }
+
+  // Every change of a running round goes through here.
   function change(update) {
     const before = game;
     game = update(game);
     if (game === before) {
       return;
     }
-
-    const head = game.snake[0];
-    if (before.status === "idle" && game.status === "running") {
-      stage.revive();
-      waited = 0;
-      bite = null;
-      stage.write("0", "score", head);
-      stage.addWave(head, { height: 0.4, speed: 15, heat: 0 });
-    }
     if (game.status === "gameover" && before.status !== "gameover") {
       finishBite();
-      stage.write(String(game.score), "result", head, stage.rows > stage.columns ? 9 : 4);
-      stage.die(head);
+      stage.write(String(game.score), "result", game.snake[0], stage.rows > stage.columns ? 9 : 4);
+      stage.die(game.snake[0]);
     }
-    onChange(game);
+    tell();
   }
 
   function finishBite() {
-    if (!bite) {
-      return;
+    if (bite) {
+      stage.eat(bite);
+      if (!isIdle()) {
+        stage.write(String(game.score), "score", bite);
+      }
+      fruit.key = "";
+      bite = null;
     }
-    stage.eat(bite);
-    if (!isDemo()) {
-      stage.write(String(game.score), "score", bite);
+    if (specialBite) {
+      stage.addWave(specialBite, { height: 0.6, speed: 13, heat: -0.4 });
+      specialBite = null;
     }
-    bite = null;
   }
 
   function tick() {
     finishBite();
-    if (isDemo()) {
-      stepDemo();
+    const before = shown();
+    if (isIdle()) {
+      demo = stepDemo(demo);
+    } else if (mode === "missions") {
+      change((state) => countMissions(state, advanceRound(state, wishesOf(tasks))));
     } else {
-      change(advanceGame);
+      change((state) => advanceGame(state));
     }
-    const { grew, snake, status } = shown();
-    if (grew && status === "running") {
-      bite = snake[0];
+    showTick(before, shown());
+    showOff();
+  }
+
+  // On the start screen the name of what works is lit.
+  function showOff() {
+    const works = isIdle() ? (demo.active?.kind ?? (lost ? "cut" : null)) : null;
+    if (works !== shownOff) {
+      shownOff = works;
+      tell();
+    }
+  }
+
+  function countMissions(before, after) {
+    if (after.status === "gameover" && after.outcome !== "cleared") {
+      return after;
+    }
+    tasks = stepMissions(tasks, readTick(before, after));
+    const head = after.snake[0];
+    won += tasks.news.length;
+    if (tasks.news.length) {
+      stage.addWave(head, { height: 0.55, speed: 14, heat: -1.1 });
+    }
+    if (tasks.reward !== null) {
+      look = { ...look, ...REWARDS[tasks.reward] };
+      stage.wear(look, head);
+    }
+    const { margin, paints } = wishesOf(tasks);
+    stage.paint(paints);
+    return { ...after, margin };
+  }
+
+  // What the picture shows of a tick while the head moves to the next cell.
+  function showTick(before, after) {
+    if (after.score > before.score) {
+      bite = before.food;
+    }
+    if (after.swallowed) {
+      specialBite = before.special ?? menuOf(before).find(({ kind }) => kind === after.swallowed);
+    }
+    if (after.dropped?.length && !still) {
+      const border = before.snake.length - after.dropped.length - 1;
+      const points = tracePath(before, 1).filter(({ along }) => along >= border);
+      lost = { points, length: before.snake.length - 1, start: stage.time };
+      stage.addWave(points[0], { height: 0.5, speed: 10, heat: -0.3 });
     }
   }
 
@@ -152,68 +260,123 @@ export function createPlay({ holder, board, onChange }) {
     const passed = last ? clamp(now - last, 0, TICK_MS) : 0;
     last = now;
 
-    const running = isDemo() ? !still : game.status === "running";
+    const running = isIdle() ? !still : game.status === "running";
     if (running) {
       waited += passed;
-      if (waited >= TICK_MS) {
-        waited -= TICK_MS;
+      const length = tickLength(shown());
+      if (waited >= length) {
+        waited -= length;
         tick();
       }
     }
-    const progress = game.status === "gameover" || (still && isDemo()) ? 1 : clamp(waited / TICK_MS, 0, 1);
+    const progress = game.status === "gameover" || (still && isIdle()) ? 1 : clamp(waited / tickLength(shown()), 0, 1);
     if (progress >= BITE_AT) {
       finishBite();
     }
-
-    const view = createView(passed / 1000, progress, now);
-    floor.draw(view);
+    floor.draw(createView(passed / 1000, progress, now));
   }
 
   function createView(passed, progress, now) {
     const state = shown();
     const points = tracePath(state, progress);
-    stage.advance(passed, points, game.status === "paused" ? 0.4 : 1);
+    const soon = still || !passed ? 1 : ease(passed, 12);
+    pace += (TICK_MS / tickLength(state) - pace) * soon;
+    stage.advance(passed * pace, points, game.status === "paused" ? 0.4 : 1);
 
     const head = points[0];
     const neck = points[Math.min(2, points.length - 1)];
     const wanted = Math.atan2(head.y - neck.y, head.x - neck.x);
     const turn = Math.atan2(Math.sin(wanted - angle), Math.cos(wanted - angle));
-    angle += turn * (still || !passed ? 1 : 1 - Math.exp(-passed * 26));
+    angle += turn * (still || !passed ? 1 : ease(passed, 26));
 
-    const target = bite ?? state.food;
-    const isGone = !target || state.status === "gameover";
-    const key = target ? `${target.x}:${target.y}` : "";
-    if (key !== food.key) {
-      food = { key, born: stage.time };
-    }
-    const age = still ? 1 : Math.min(1, (stage.time - food.born) / 0.4);
-    const grow = 1 + 2.4 * (age - 1) ** 3 + 1.4 * (age - 1) ** 2;
-
-    const away = isGone ? 9 : Math.hypot(target.x - head.x, target.y - head.y);
-    look.open += (clamp((2.1 - away) / 1.1, 0, 1) - look.open) * Math.min(1, passed * 18);
-    look.tongue = still ? 0 : Math.max(0, Math.sin(stage.time * 2.1)) ** 24 * (1 - look.open);
-    look.blink = still ? 0 : Math.max(0, Math.sin(stage.time * 1.37 + 1)) ** 90;
-    look.bob = still ? 0 : Math.sin(stage.time * 3.2) * 0.06;
+    const foods = [...findFruit(state, soon), ...findSpecials(state)];
+    const away = Math.min(9, ...foods.map((food) => Math.hypot(food.x - head.x, food.y - head.y)));
+    face.open += (clamp((2.1 - away) / 1.1, 0, 1) - face.open) * ease(passed, 18);
+    face.tongue = still ? 0 : Math.max(0, Math.sin(stage.time * 2.1)) ** 24 * (1 - face.open);
+    face.blink = still ? 0 : Math.max(0, Math.sin(stage.time * 1.37 + 1)) ** 90;
+    face.bob = still ? 0 : Math.sin(stage.time * 3.2) * 0.06;
 
     // The pointer is a small lamp. It goes out while the keyboard steers.
-    const lampOn = !still && now - pointer.moved < (isDemo() ? 6000 : 1500);
-    pointer.light += ((lampOn ? 0.5 : 0) - pointer.light) * Math.min(1, passed * 4);
+    const lampOn = !still && now - pointer.moved < (isIdle() ? 6000 : 1500);
+    pointer.light += ((lampOn ? 0.5 : 0) - pointer.light) * ease(passed, 4);
     const middle = [stage.columns / 2, stage.rows / 2];
     const at = [(pointer.x - box.left) / box.cell, (pointer.y - box.top) / box.cell];
     const toLean = pointer.moved > 0 && !still ? at.map((value, i) => clamp(value / middle[i] - 1, -1, 1)) : [0, 0];
-    lean.x += (toLean[0] - lean.x) * Math.min(1, passed * 3);
-    lean.y += (toLean[1] - lean.y) * Math.min(1, passed * 3);
+    lean.x += (toLean[0] - lean.x) * ease(passed, 3);
+    lean.y += (toLean[1] - lean.y) * ease(passed, 3);
 
     return {
       stage,
       points,
-      look,
+      foods,
       box,
+      look: face,
+      charge: chargeUp(state, points.at(-1).along, soon),
+      lost: findLost(),
       eye: [middle[0] + lean.x * 2.2, middle[1] + lean.y * 2.2],
       forward: [Math.cos(angle), Math.sin(angle)],
       lamp: [...at, pointer.light],
-      food: isGone ? null : { ...target, grow },
     };
+  }
+
+  // New food grows a little too large and then to its size.
+  function growSince(born) {
+    const age = still ? 1 : Math.min(1, (stage.time - born) / 0.4);
+    return 1 + 2.4 * (age - 1) ** 3 + 1.4 * (age - 1) ** 2;
+  }
+
+  // A fruit that rolls is still the same one, it only follows its cell.
+  function findFruit(state, soon) {
+    const target = bite ?? state.food;
+    if (!target || state.status === "gameover") {
+      return [];
+    }
+    const key = target.rolled && fruit.key ? fruit.key : `${target.x}:${target.y}`;
+    if (key !== fruit.key) {
+      fruit = { key, x: target.x, y: target.y, born: stage.time };
+    }
+    fruit.x += (target.x - fruit.x) * soon;
+    fruit.y += (target.y - fruit.y) * soon;
+    return [{ x: fruit.x, y: fruit.y, grow: growSince(fruit.born), size: 1, kind: 0, color: [0, 0, 0] }];
+  }
+
+  function findSpecials(state) {
+    const foods = isIdle() ? menuOf(state) : [state.special].filter(Boolean);
+    if (specialBite) {
+      foods.push({ ...specialBite, left: Infinity });
+    }
+    const there = state.status === "gameover" ? [] : foods;
+    stage.raise(there);
+    births = new Map(there.map(({ kind, x, y }) => [`${kind} ${x}:${y}`, births.get(`${kind} ${x}:${y}`) ?? stage.time]));
+    return there.map(({ kind, x, y, left = Infinity, scale = 1 }) => {
+      const grow = growSince(births.get(`${kind} ${x}:${y}`)) * warn(left - waited) * scale;
+      return { x, y, grow, size: scale, kind: KINDS.indexOf(kind) + 1, color: SPECIALS[kind].color };
+    });
+  }
+
+  // Before it goes, special food blinks.
+  function warn(left) {
+    return left < WARNS_MS && !still ? (0.8 + 0.2 * Math.cos((left / WARNS_MS) * 8 * Math.PI)) * clamp(left / 250, 0, 1) : 1;
+  }
+
+  // The rings on the snake show how long the special food still works.
+  function chargeUp({ active }, length, soon) {
+    let part = 0;
+    if (active) {
+      part = active.left === Infinity ? 1 : clamp((active.left - waited) / active.lasts, 0, 1);
+      charge.color = SPECIALS[active.kind].color;
+    }
+    const count = clamp(Math.floor((length - 0.6) / RING_GAP), 3, MOST_RINGS);
+    charge.rings += (count * part - charge.rings) * soon;
+    charge.ghost += (Number(active?.kind === "ghost") - charge.ghost) * soon;
+    charge.gap = clamp((length - 0.8) / count, RING_GAP, 0.9);
+    return charge;
+  }
+
+  function findLost() {
+    const broken = lost ? (stage.time - lost.start) / BREAKS_IN : 1;
+    lost = broken < 1 ? lost : null;
+    return lost && { ...lost, broken };
   }
 
   // In pixels of the picture, not of the page.
@@ -232,12 +395,14 @@ export function createPlay({ holder, board, onChange }) {
   }
 
   function resize() {
-    const size = chooseBoard();
     // A round that is running keeps its board, only the tiles get another size.
-    if (isDemo() && (size.columns !== stage.columns || size.rows !== stage.rows)) {
-      reset();
+    if (isIdle() && !isSameSize(chooseBoard(true), stage)) {
+      showStart();
     }
     fit();
+    if (isIdle()) {
+      tell(); // the names of the special food move along
+    }
   }
 
   function openFloor(create) {
@@ -261,7 +426,7 @@ export function createPlay({ holder, board, onChange }) {
     }
   }
 
-  reset();
+  showStart();
   try {
     openFloor((target) => createFloor(target, createView(0, 1, 0)));
     canvas.addEventListener("webglcontextlost", () => {
@@ -277,29 +442,47 @@ export function createPlay({ holder, board, onChange }) {
   addEventListener("resize", resize);
   addEventListener("pointermove", movePointer, { passive: true });
   frameId = requestAnimationFrame(frame);
-  onChange(game);
+  tell();
 
   return {
+    // The first key of a round also says where the snake looks.
     steer(direction) {
+      if (isIdle()) {
+        begin(direction);
+        return;
+      }
       change((current) => {
         const turned = queueDirection(current, direction);
         const isAccepted = turned !== current || direction === getNextDirection(current);
-        return isAccepted && (current.status === "idle" || current.status === "paused") ? runGame(turned) : turned;
+        return isAccepted && current.status === "paused" ? runGame(turned) : turned;
       });
     },
     toggle() {
-      change((current) => (current.status === "running" ? pauseGame(current) : runGame(current)));
+      if (isIdle() || game.status === "gameover") {
+        begin();
+      } else {
+        change((current) => (current.status === "running" ? pauseGame(current) : runGame(current)));
+      }
     },
-    // Unlike toggle() it never starts a new game.
+    // Unlike toggle() it never starts a new round.
     pauseOrGoOn() {
       change((current) => (current.status === "paused" ? runGame(current) : pauseGame(current)));
     },
     pause() {
       change(pauseGame);
     },
-    restart() {
-      reset();
-      change(runGame);
+    begin: () => begin(),
+    backToStart,
+    choose(next) {
+      mode = next;
+      demo = { ...demo, menu: mode === "missions" ? places : [], eaten: null, eatenAt: -1, swallowed: null, active: null };
+      tell();
+    },
+    // `part` is { snake } or { field }.
+    wear(part) {
+      look = { ...look, ...part };
+      stage.wear(look, shown().snake[0]);
+      tell();
     },
     close() {
       cancelAnimationFrame(frameId);

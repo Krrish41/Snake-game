@@ -1,8 +1,7 @@
 // Draws the game with WebGL: a dark tiled floor, and the snake is the lamp.
 // First the light goes into a small map and gets blurred, then the floor reads it, then snake and fruit are drawn on top.
 
-import { BODY, BODY_SHAPE, FLOOR, FRUIT, LARGER, SMALLER, SNAKE_HEAD, SPOT_SHAPE, TILE_LIGHT, WHOLE } from "./shaders.js";
-import { FIELDS } from "./stage.js";
+import { BODY, BODY_SHAPE, FLOOR, FOOD, LARGER, SMALLER, SNAKE_HEAD, SPOT_SHAPE, TILE_LIGHT, WHOLE } from "./shaders.js";
 
 const MARGIN = 4; // cells around the board that belong to the map of the light
 const LIGHT_PIXELS = 12; // for each cell
@@ -37,7 +36,7 @@ export function createFloor(canvas, firstView) {
     floor: createProgram(gl, WHOLE, FLOOR),
     body: createProgram(gl, BODY_SHAPE, BODY, { aPlace: 0, aBody: 1 }),
     head: createProgram(gl, SPOT_SHAPE, SNAKE_HEAD),
-    fruit: createProgram(gl, SPOT_SHAPE, FRUIT),
+    food: createProgram(gl, SPOT_SHAPE, FOOD),
     tileLight: createProgram(gl, WHOLE, TILE_LIGHT),
     smaller: createProgram(gl, WHOLE, SMALLER),
     larger: createProgram(gl, WHOLE, LARGER),
@@ -76,16 +75,17 @@ export function createFloor(canvas, firstView) {
   }
 
   function draw(view) {
-    const { stage, box, eye, points, forward, lamp, food, look } = view;
+    const { stage, box, eye, points, forward, lamp, foods, look, charge, lost } = view;
     const { columns, rows } = stage;
     const { width, height } = canvas;
     fitLightMap(stage);
 
     gl.bindTexture(gl.TEXTURE_2D, tiles);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, columns, rows, 0, gl.RGBA, gl.FLOAT, stage.tiles);
-    const vertices = writeBody(bodyData, points, stage);
+    const vertices = writeBody(bodyData, 0, points, points.at(-1).along, stage);
+    const lostVertices = lost ? writeBody(bodyData, vertices, lost.points, lost.length, stage) : 0;
     gl.bindBuffer(gl.ARRAY_BUFFER, bodyBuffer);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, bodyData, 0, vertices * BODY_FIELDS);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, bodyData, 0, (vertices + lostVertices) * BODY_FIELDS);
 
     const across = columns + 2 * MARGIN;
     const along = rows + 2 * MARGIN;
@@ -95,7 +95,7 @@ export function createFloor(canvas, firstView) {
 
     // The light
     gl.disable(gl.BLEND);
-    drawWhole(programs.tileLight, down[0], { uTiles: tiles, uBoard: [columns, rows], uMargin: MARGIN });
+    drawWhole(programs.tileLight, down[0], { uTiles: tiles, uBoard: [columns, rows], uMargin: MARGIN, uSkin: stage.skin });
     gl.enable(gl.BLEND);
     drawThings(down[0], lightMap, 1);
     gl.disable(gl.BLEND);
@@ -113,23 +113,28 @@ export function createFloor(canvas, firstView) {
     drawWhole(programs.floor, null, {
       uTiles: tiles, uNear: down[2].texture, uWide: up[1].texture, uBoard: [columns, rows], uMargin: MARGIN, uEye: eye, uFar: EYE_DISTANCE,
       uWall: WALL_HEIGHT, uBox: [box.left, box.top, box.cell, height], uLamp: lamp,
+      uTime: stage.time, uSkin: stage.skin, uGround: stage.ground.kinds, uOrigin: stage.ground.origin,
     });
     gl.enable(gl.BLEND);
     drawThings(null, screenMap, 0);
 
     function drawThings(target, map, flat) {
       const place = { uMap: map, uEye: eye, uFar: EYE_DISTANCE, uFlat: flat };
-      const lights = { uDark: stage.dark, uLight: stage.light };
-      if (food) {
-        gl.bindVertexArray(empty);
-        programs.fruit.use(target, {
-          ...place, uSpot: [food.x + 0.5, food.y + 0.5, stage.heightAt(food.x, food.y) + 0.35 + look.bob], uForward: [1, 0], uSize: 0.62,
-          uGrow: food.grow, uPixel: pixel, uTime: stage.time,
+      const lights = { uDark: stage.dark, uLight: stage.light, uTime: stage.time, uSkin: stage.skin, uCharge: charge.color, uGhost: charge.ghost };
+      gl.bindVertexArray(empty);
+      for (const food of foods) {
+        programs.food.use(target, {
+          ...place, uSpot: [food.x + 0.5, food.y + 0.5, stage.heightAt(food.x, food.y) + 0.35 + look.bob], uForward: [1, 0], uSize: 0.62 * food.size,
+          uGrow: food.grow, uPixel: pixel, uTime: stage.time, uKind: food.kind, uColor: food.color,
         });
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
       gl.bindVertexArray(body);
-      programs.body.use(target, { ...place, ...lights });
+      if (lostVertices) {
+        programs.body.use(target, { ...place, ...lights, uGhost: 0, uRings: [0, 1], uBroken: lost.broken });
+        gl.drawArrays(gl.TRIANGLE_STRIP, vertices, lostVertices);
+      }
+      programs.body.use(target, { ...place, ...lights, uRings: [charge.rings, charge.gap], uBroken: 0 });
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, vertices);
       gl.bindVertexArray(empty);
       const head = points[0];
@@ -171,10 +176,10 @@ export function createFloor(canvas, firstView) {
   return { draw, resize };
 }
 
-// A band along the line, with two points for each point of the line.
-function writeBody(data, points, stage) {
-  const length = points.at(-1).along;
-  const count = Math.min(points.length, MOST_POINTS);
+// A band along the line, with two points for each point of the line. It begins at the tail,
+// so that the front part lies on top where the snake goes through itself.
+function writeBody(data, start, points, length, stage) {
+  const count = Math.min(points.length, MOST_POINTS - start / 2);
   const heights = soften(points.map((point) => stage.heightAt(point.x, point.y)));
   for (let i = 0; i < count; i += 1) {
     const point = points[i];
@@ -186,7 +191,7 @@ function writeBody(data, points, stage) {
     const half = widthAt(point.along, length) + meal * 0.13;
     const height = heights[i] + 0.22;
     for (const across of [-1, 1]) {
-      const at = (i * 2 + (across > 0 ? 1 : 0)) * BODY_FIELDS;
+      const at = (start + (count - 1 - i) * 2 + (across > 0 ? 1 : 0)) * BODY_FIELDS;
       data[at] = point.x + 0.5 + side[0] * half * across;
       data[at + 1] = point.y + 0.5 + side[1] * half * across;
       data[at + 2] = height;

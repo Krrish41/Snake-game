@@ -31,6 +31,16 @@ test("the snake moves one cell per tick and keeps its length", () => {
   ]);
 });
 
+test("a round can begin in every direction, from the middle of the board", () => {
+  for (const [direction, x, y] of [["RIGHT", 5, 4], ["LEFT", 3, 4], ["UP", 4, 3], ["DOWN", 4, 5]]) {
+    const state = runGame(createInitialGameState({ columns: 8, rows: 8, randomValue: 0, direction }));
+    const next = advance(state, 1);
+
+    assert.equal(next.status, "running");
+    assert.deepEqual(next.snake.slice(0, 2), [{ x, y }, { x: 4, y: 4 }]);
+  }
+});
+
 test("a turn straight back is ignored", () => {
   const state = queueDirection(startGame(), "LEFT");
 
