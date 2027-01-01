@@ -43,7 +43,7 @@ function saveHighScore(score) {
 
 function getHint({ status, outcome }) {
   if (status === "idle") {
-    return "Arrow keys or WASD steer, the space bar pauses.";
+    return "Arrow keys or WASD steer, the space bar or Esc pauses.";
   }
   if (status === "paused") {
     return "Paused.";
@@ -78,6 +78,10 @@ function App() {
         if (!event.repeat) {
           play.toggle();
         }
+        return;
+      }
+      if (event.key === "Escape" && !event.repeat) {
+        play.pauseOrGoOn();
         return;
       }
       const direction = KEY_TO_DIRECTION[event.key.toLowerCase()];

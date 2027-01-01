@@ -14,7 +14,7 @@ Eat the fruit. Each one gives a point and makes the snake one cell longer. The g
 |---|---|---|
 | Steer | Arrow keys or W A S D | Swipe on the board, or the four buttons |
 | Start | Any direction, or the space bar | Any direction, or Play |
-| Pause | Space bar | Pause |
+| Pause and go on | Space bar or Esc | Pause |
 
 - Two quick turns are kept and done one after the other, so a fast U-turn works. The snake can't turn straight back.
 - With a mouse you can drag on the board to steer.

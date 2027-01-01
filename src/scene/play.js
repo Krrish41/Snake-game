@@ -290,6 +290,10 @@ export function createPlay({ holder, board, onChange }) {
     toggle() {
       change((current) => (current.status === "running" ? pauseGame(current) : runGame(current)));
     },
+    // Unlike toggle() it never starts a new game.
+    pauseOrGoOn() {
+      change((current) => (current.status === "paused" ? runGame(current) : pauseGame(current)));
+    },
     pause() {
       change(pauseGame);
     },
