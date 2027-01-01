@@ -34,7 +34,7 @@ export function createStage({ columns, rows, still, look }) {
   let death = null;
   let light = still ? 1 : 0;
   let time = 0;
-  let lifted = new Set(); // the tiles under the special food
+  let lifted = new Map(); // how high the tiles under the special food stand
   const snake = { from: look.snake, to: look.snake, start: -1e9 };
   const field = { from: look.field, to: look.field, start: -1e9, x: 0, y: 0 };
 
@@ -143,9 +143,7 @@ export function createStage({ columns, rows, still, look }) {
         const at = i * TILE_PARTS;
         let height = letters[i] * letterHeight + RELIEFS[fieldAt(x, y)]({ x, y, time: still ? 0 : time, press: press[i], own: ownOf(x, y) });
         let heat = 0;
-        if (lifted.has(i)) {
-          height += 0.3;
-        }
+        height += lifted.get(i) ?? 0;
         for (const wave of waves) {
           const age = time - wave.start;
           const behind = (Math.hypot(x - wave.x, y - wave.y) - age * wave.speed) / 1.5;
@@ -207,7 +205,7 @@ export function createStage({ columns, rows, still, look }) {
     bulgeAt,
     fieldAt,
     raise(cells) {
-      lifted = new Set(cells.map(({ x, y }) => indexOf(x, y)));
+      lifted = new Map(cells.map(({ x, y, lift }) => [indexOf(x, y), lift]));
     },
     get time() {
       return time;

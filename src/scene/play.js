@@ -1,9 +1,9 @@
 // Runs the game: counts the ticks, moves the picture between them, and tells the page when something changed.
 
 import { KINDS, advanceRound, tickLength, withAbilities } from "../lib/abilities.js";
-import { createDemo, menuOf, stepDemo } from "../lib/demo.js";
+import { createDemo, demoTick, goneFrom, makeWish, stepDemo } from "../lib/demo.js";
 import { openMissions, readTick, stepMissions, wishesOf } from "../lib/missions.js";
-import { TICK_MS, advanceGame, createInitialGameState, getNextDirection, pauseGame, placeFood, queueDirection, runGame } from "../lib/snakeGame.js";
+import { TICK_MS, advanceGame, createInitialGameState, getNextDirection, pauseGame, placeFood, queueDirection, runGame, sameCell } from "../lib/snakeGame.js";
 import { tracePath } from "../lib/snakePath.js";
 import { canFit, layOutText } from "../lib/tileText.js";
 import { REWARDS, SPECIALS } from "../lib/wardrobe.js";
@@ -21,6 +21,7 @@ const BITE_AT = 0.5; // the part of a tick after which the mouth reaches the fru
 const MENU_STEP = 5; // columns between two kinds of special food on the start screen
 const MENU_PX = 28; // their smallest size, small tiles on a phone would hide what they are
 const LABEL_PX = 26;
+const LIES_AT = 0.3; // how high the tile under special food stands
 const MOST_RINGS = 8;
 const RING_GAP = 0.45; // cells, on a short snake
 const BREAKS_IN = 0.8; // seconds, for a tail that was thrown off
@@ -52,6 +53,9 @@ export function createPlay({ holder, board, saved, onChange }) {
   let lost = null; // the part of the tail that falls to pieces
   let fruit = { key: "", x: 0, y: 0, born: 0 };
   let births = new Map(); // since when each special food lies there
+  let wish = null; // the special food that the page explains, and the snake shows
+  const touched = { hovered: null, focused: null, pressed: null }; // kinds of special food on the start screen
+  const glows = Object.fromEntries(KINDS.map((kind) => [kind, 1]));
   let shownOff = null; // the kind that works on the start screen
   let angle = 0;
   let pace = 1; // in slow time the whole picture slows down
@@ -62,6 +66,7 @@ export function createPlay({ holder, board, saved, onChange }) {
 
   const isIdle = () => game.status === "idle";
   const shown = () => (isIdle() ? demo : game);
+  const tickNow = () => (isIdle() ? demoTick(demo) : tickLength(game));
 
   // With `isNow` the page is laid out before this returns.
   const tell = (isNow = false) => onChange({ game, tasks, won, look, mode, menu: placeLabels(), shownOff }, isNow);
@@ -101,7 +106,7 @@ export function createPlay({ holder, board, saved, onChange }) {
     const start = layOutStart(size);
     places = start.places;
     stage.write("SNAKE", "title", from, start.free);
-    demo = createDemo({ ...size, letters: layOutText("SNAKE", size, start.free), menu: mode === "missions" ? places : [] });
+    demo = createDemo({ ...size, letters: layOutText("SNAKE", size, start.free), menu: mode === "missions" ? places : [], wish, hidden: findHidden() });
     if (still) {
       for (let i = 0; i < 60; i += 1) {
         demo = stepDemo(demo);
@@ -123,7 +128,23 @@ export function createPlay({ holder, board, saved, onChange }) {
     return { places: [], free: canFit("SNAKE", size, covered) ? covered : 0 };
   }
 
-  // Where the page writes the names of the special food, in pixels on the board.
+  // The cells under the buttons and the open card.
+  function findHidden() {
+    const covers = [...board.querySelectorAll("[data-covers]")].map((element) => element.getBoundingClientRect());
+    const cells = [];
+    for (let y = 0; y < stage.rows; y += 1) {
+      for (let x = 0; x < stage.columns; x += 1) {
+        const across = (box.left + (x + 0.5) * box.cell) / box.ratio;
+        const down = (box.top + (y + 0.5) * box.cell) / box.ratio;
+        if (covers.some(({ left, right, top, bottom }) => across > left && across < right && down > top && down < bottom)) {
+          cells.push({ x, y });
+        }
+      }
+    }
+    return cells;
+  }
+
+  // Where the page has the buttons of the special food, in pixels on the board. `tile` is the size of the picture.
   function placeLabels() {
     if (!demo || !isIdle()) {
       return [];
@@ -132,7 +153,8 @@ export function createPlay({ holder, board, saved, onChange }) {
     return demo.menu.map(({ kind, x, y, scale }) => ({
       kind,
       left: Math.round((box.left + (x + 0.5) * box.cell) / box.ratio - left),
-      top: Math.round((box.top + (y + 0.5 + 0.5 * scale) * box.cell) / box.ratio - top),
+      top: Math.round((box.top + (y + 0.5 - 0.5 * scale) * box.cell) / box.ratio - top),
+      tile: Math.round((scale * box.cell) / box.ratio),
     }));
   }
 
@@ -140,6 +162,8 @@ export function createPlay({ holder, board, saved, onChange }) {
   function begin(direction) {
     game = { ...game, status: "running", outcome: null };
     won = 0;
+    wish = null;
+    Object.assign(touched, { hovered: null, focused: null, pressed: null });
     tell(true);
 
     const size = chooseBoard(false);
@@ -244,7 +268,7 @@ export function createPlay({ holder, board, saved, onChange }) {
       bite = before.food;
     }
     if (after.swallowed) {
-      specialBite = before.special ?? menuOf(before).find(({ kind }) => kind === after.swallowed);
+      specialBite = before.special ?? before.menu.find(({ kind }) => kind === after.swallowed);
     }
     if (after.dropped?.length && !still) {
       const border = before.snake.length - after.dropped.length - 1;
@@ -263,13 +287,13 @@ export function createPlay({ holder, board, saved, onChange }) {
     const running = isIdle() ? !still : game.status === "running";
     if (running) {
       waited += passed;
-      const length = tickLength(shown());
+      const length = tickNow();
       if (waited >= length) {
         waited -= length;
         tick();
       }
     }
-    const progress = game.status === "gameover" || (still && isIdle()) ? 1 : clamp(waited / tickLength(shown()), 0, 1);
+    const progress = game.status === "gameover" || (still && isIdle()) ? 1 : clamp(waited / tickNow(), 0, 1);
     if (progress >= BITE_AT) {
       finishBite();
     }
@@ -280,7 +304,7 @@ export function createPlay({ holder, board, saved, onChange }) {
     const state = shown();
     const points = tracePath(state, progress);
     const soon = still || !passed ? 1 : ease(passed, 12);
-    pace += (TICK_MS / tickLength(state) - pace) * soon;
+    pace += (Math.min(1, TICK_MS / tickNow()) - pace) * soon;
     stage.advance(passed * pace, points, game.status === "paused" ? 0.4 : 1);
 
     const head = points[0];
@@ -289,8 +313,8 @@ export function createPlay({ holder, board, saved, onChange }) {
     const turn = Math.atan2(Math.sin(wanted - angle), Math.cos(wanted - angle));
     angle += turn * (still || !passed ? 1 : ease(passed, 26));
 
-    const foods = [...findFruit(state, soon), ...findSpecials(state)];
-    const away = Math.min(9, ...foods.map((food) => Math.hypot(food.x - head.x, food.y - head.y)));
+    const foods = [...findFruit(state, soon), ...findSpecials(state, passed)];
+    const away = Math.min(9, ...foods.filter(({ faint }) => !faint).map((food) => Math.hypot(food.x - head.x, food.y - head.y)));
     face.open += (clamp((2.1 - away) / 1.1, 0, 1) - face.open) * ease(passed, 18);
     face.tongue = still ? 0 : Math.max(0, Math.sin(stage.time * 2.1)) ** 24 * (1 - face.open);
     face.blink = still ? 0 : Math.max(0, Math.sin(stage.time * 1.37 + 1)) ** 90;
@@ -337,21 +361,37 @@ export function createPlay({ holder, board, saved, onChange }) {
     }
     fruit.x += (target.x - fruit.x) * soon;
     fruit.y += (target.y - fruit.y) * soon;
-    return [{ x: fruit.x, y: fruit.y, grow: growSince(fruit.born), size: 1, kind: 0, color: [0, 0, 0] }];
+    return [{ x: fruit.x, y: fruit.y, grow: growSince(fruit.born), size: 1, kind: 0, color: [0, 0, 0], glow: 1, faint: 0 }];
   }
 
-  function findSpecials(state) {
-    const foods = isIdle() ? menuOf(state) : [state.special].filter(Boolean);
+  // On the start screen an empty tile keeps a faint outline of its food.
+  function findSpecials(state, passed) {
+    const gone = isIdle() ? goneFrom(state) : null;
+    const lying = isIdle() ? state.menu : [state.special].filter(Boolean);
+    const foods = lying.map((food) => ({ ...food, isGone: food.kind === gone })).filter(({ kind }) => kind !== specialBite?.kind);
     if (specialBite) {
-      foods.push({ ...specialBite, left: Infinity });
+      foods.push({ ...specialBite, left: Infinity, isGone: false });
     }
     const there = state.status === "gameover" ? [] : foods;
-    stage.raise(there);
-    births = new Map(there.map(({ kind, x, y }) => [`${kind} ${x}:${y}`, births.get(`${kind} ${x}:${y}`) ?? stage.time]));
-    return there.map(({ kind, x, y, left = Infinity, scale = 1 }) => {
-      const grow = growSince(births.get(`${kind} ${x}:${y}`)) * warn(left - waited) * scale;
-      return { x, y, grow, size: scale, kind: KINDS.indexOf(kind) + 1, color: SPECIALS[kind].color };
+    stage.raise(there.map((food) => ({ ...food, lift: liftOf(food) })));
+    const keyOf = ({ kind, x, y, isGone }) => `${kind} ${x}:${y} ${isGone}`;
+    births = new Map(there.map((food) => [keyOf(food), births.get(keyOf(food)) ?? stage.time]));
+    return there.map((food) => {
+      const { kind, x, y, isGone, left = Infinity, scale = 1 } = food;
+      const grow = growSince(births.get(keyOf(food))) * warn(left - waited) * scale;
+      const bright = isNoticed(kind) ? (isGone ? 0.9 : 1.8) : isGone ? 0.3 : 1;
+      glows[kind] += (bright - glows[kind]) * (still || !passed ? 1 : ease(passed, 14));
+      return { x, y, grow, size: scale, kind: KINDS.indexOf(kind) + 1, color: SPECIALS[kind].color, glow: glows[kind], faint: Number(isGone) };
     });
+  }
+
+  const isNoticed = (kind) => isIdle() && [wish, touched.hovered, touched.focused, touched.pressed].includes(kind);
+
+  function liftOf({ kind, isGone }) {
+    if (isIdle() && touched.pressed === kind) {
+      return -0.1;
+    }
+    return (isGone ? 0 : LIES_AT) + (isNoticed(kind) ? 0.3 : 0);
   }
 
   // Before it goes, special food blinks.
@@ -477,6 +517,31 @@ export function createPlay({ holder, board, saved, onChange }) {
       mode = next;
       demo = { ...demo, menu: mode === "missions" ? places : [], eaten: null, eatenAt: -1, swallowed: null, active: null };
       tell();
+    },
+    // The snake on the start screen comes and shows this special food, until another one or null is asked for.
+    show(kind) {
+      if (kind === wish || !isIdle()) {
+        return;
+      }
+      wish = kind;
+      const before = tickNow();
+      demo = makeWish({ ...demo, hidden: findHidden() }, kind);
+      waited *= tickNow() / before; // the snake stays where it is between two cells
+      const place = demo.menu.find((food) => food.kind === kind);
+      if (still) {
+        const isShown = () => demo.eaten === kind && !demo.swallowed && !demo.hurries && (demo.active || kind === "cut");
+        const isCovered = () => demo.snake.some((cell) => demo.hidden.some((other) => sameCell(cell, other)));
+        for (let i = 0; i < 300 && place && !(isShown() && !isCovered()); i += 1) {
+          demo = stepDemo(demo);
+        }
+      } else if (place) {
+        stage.addWave(place, { height: 0.35, speed: 11, heat: -0.25 });
+      }
+      tell();
+    },
+    // What the mouse, the finger or the keyboard does with a special food: { hovered }, { focused } or { pressed }.
+    touch(part) {
+      Object.assign(touched, part);
     },
     // `part` is { snake } or { field }.
     wear(part) {

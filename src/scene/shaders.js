@@ -213,6 +213,7 @@ export const FOOD = `${HEAD}
 in vec2 vAt;
 out vec4 color;
 uniform float uFlat, uGrow, uPixel, uTime, uKind; // 0 fruit, 1 slow, 2 ghost, 3 magnet, 4 cut
+uniform float uGlow, uFaint; // how much light it gives, and 1 if only its outline is there
 uniform vec3 uColor;
 ${COLORS}
 float edge;
@@ -291,12 +292,16 @@ void main() {
   int kind = int(uKind + 0.5);
   if (uFlat > 0.5) {
     float r = length(vAt);
-    color = vec4((kind == 0 ? FRUIT * 3.6 : uColor * 2.9) * (1.0 + 0.17 * sin(uTime * 4.0)) * min(uGrow, 1.2), 1.0) * step(r, 0.46 * max(uGrow, 1.0));
+    color = vec4((kind == 0 ? FRUIT * 3.6 : uColor * 2.9) * (1.0 + 0.17 * sin(uTime * 4.0)) * min(uGrow, 1.2) * uGlow, 1.0) * step(r, 0.46 * max(uGrow, 1.0));
     return;
   }
   vec2 p = vAt / max(uGrow, 0.01);
-  edge = uPixel / max(uGrow, 0.01);
+  edge = max(uPixel / max(uGrow, 0.01), 0.05 * uFaint);
   vec4 c = kind == 0 ? fruit(p) : kind == 1 ? shell(p) : kind == 2 ? ghost(p) : kind == 3 ? magnet(p) : scissors(p);
+  if (uFaint > 0.5) { // the soft edge of the shape, without its inside
+    color = vec4(mix(uColor, vec3(1.0), 0.25), 1.0) * 4.0 * c.a * (1.0 - c.a) * (0.35 + 0.5 * uGlow);
+    return;
+  }
   color = vec4(c.rgb, 1.0) * c.a;
 }`;
 

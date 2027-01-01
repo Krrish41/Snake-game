@@ -5,12 +5,12 @@ import { TICK_MS, advanceGame, sameCell, toCellKey } from "./snakeGame.js";
 const SLOW_TICK_MS = 240;
 const SPECIAL_STAYS_MS = 10000;
 const FIRST_AFTER = 2; // fruits
-const NEXT_AFTER = 4;
+export const NEXT_AFTER = 4;
 const SHORTEST = 3;
 const AWAY_FROM_HEAD = 4; // cells
 
 // How long it works. The ghost waits until the snake has gone through itself, the cut is done at once.
-const LASTS_MS = { slow: 8000, ghost: Infinity, magnet: 9000, cut: 0 };
+export const LASTS_MS = { slow: 8000, ghost: Infinity, magnet: 9000, cut: 0 };
 export const KINDS = Object.keys(LASTS_MS);
 
 const WAYS = [[1, 0], [-1, 0], [0, 1], [0, -1]];

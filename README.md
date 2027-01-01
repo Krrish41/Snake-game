@@ -27,9 +27,9 @@ Only the fruit, the walls and you. The best score is saved in your browser.
 
 ### Missions
 
-Three missions are open at a time, such as "Eat 5 in 20 seconds" or "Light up half of the floor". When all three are done, the snake gets a new skin or the floor changes, and the next three come. You choose among the opened looks at the top of the start screen, also for the classic game.
+Three missions are open at a time, such as "Eat 5 in 20 seconds" or "Light up half of the floor". When all three are done, the snake gets a new skin or the floor changes, and the next three come. You choose among the opened looks at the top of the start screen, also for the classic game. A click on the number of missions shows all 24 and what they open.
 
-After the second fruit, and then after about every fourth one, special food appears for up to ten seconds. On the start screen the snake shows what each kind does:
+After the second fruit, and then after about every fourth one, special food appears for up to ten seconds. Click on one of the four on the start screen: a card says what it does, and the snake comes and shows it.
 
 | Food | What it does |
 |---|---|
@@ -63,7 +63,7 @@ Then open http://localhost:5173/.
 
 - `src/lib/snakeGame.js` has the rules. They move the snake one whole cell every 140 ms and know nothing about the picture.
 - `src/lib/abilities.js` adds the special food, and `src/lib/missions.js` the 24 missions. Each mission is a counter that looks at every step of a round. Both are plain functions, too.
-- `src/lib/demo.js` plays the snake on the start screen.
+- `src/lib/demo.js` plays the snake on the start screen, and it knows which food somebody clicked on.
 - `src/lib/wardrobe.js` has the colours of all snakes and floors, and what each set of missions opens.
 - `src/lib/snakePath.js` turns the cells into a smooth line for the time between two steps.
 - `src/scene/play.js` counts the time and connects rules and picture. The speed of the snake doesn't depend on the frame rate.

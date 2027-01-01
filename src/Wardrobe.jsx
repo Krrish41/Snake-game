@@ -5,9 +5,15 @@ const NAME_STAYS_MS = 2600; // after a tap
 const brighter = (color) => color.map((part) => Math.min(1, part * 2));
 
 const GROUPS = [
-  { part: "snake", label: "Snake", looks: SNAKES, colorsOf: ({ head, tail }) => [head, tail] },
-  { part: "field", label: "Floor", looks: FIELDS, colorsOf: ({ dark, bright }) => [brighter(bright), brighter(dark)] },
+  { part: "snake", label: "Snake", looks: SNAKES },
+  { part: "field", label: "Floor", looks: FIELDS },
 ];
+
+// The colours of a look, or an empty socket if it isn't open yet. The class of the element around it gives the shape.
+export function Swatch({ part, look, isOpen }) {
+  const [first, second] = (part === "snake" ? [look.head, look.tail] : [brighter(look.bright), brighter(look.dark)]).map((color) => toCss(color));
+  return <span style={isOpen ? { "--first": first, "--second": second } : undefined} />;
+}
 
 // Round sockets for the snakes and square ones for the floors. A dark one has to be opened first.
 export function Wardrobe({ look, opened, onWear }) {
@@ -23,12 +29,11 @@ export function Wardrobe({ look, opened, onWear }) {
 
   return (
     <div className="wardrobe">
-      {GROUPS.map(({ part, label, looks, colorsOf }) => (
+      {GROUPS.map(({ part, label, looks }) => (
         <div key={part} className="looks" role="group" aria-label={label}>
           {looks.map((each, i) => {
             const isOpen = opened[`${part}s`].includes(i);
             const name = isOpen ? each.name : `${each.name}, opens with ${opensAt(part, i)} missions`;
-            const [first, second] = colorsOf(each).map((color) => toCss(color));
             return (
               <button
                 key={each.id}
@@ -44,7 +49,7 @@ export function Wardrobe({ look, opened, onWear }) {
                 onPointerUp={(event) => event.pointerType !== "mouse" && setNamed({ id: each.id, isTap: true })}
                 onClick={() => isOpen && onWear({ [part]: i })}
               >
-                <span style={isOpen ? { "--first": first, "--second": second } : undefined} />
+                <Swatch part={part} look={each} isOpen={isOpen} />
                 {named?.id === each.id ? <b aria-hidden="true">{name}</b> : null}
               </button>
             );

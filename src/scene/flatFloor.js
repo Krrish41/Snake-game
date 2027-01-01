@@ -185,18 +185,19 @@ export function createFlatFloor(canvas) {
     },
   };
 
-  function drawFood({ box, stage }, { x, y, grow, kind, color }) {
+  function drawFood({ box, stage }, { x, y, grow, kind, color, glow: strength, faint }) {
     const { left, top, cell } = box;
     const tone = kind ? color : FRUIT;
     pen.save();
     pen.translate(left + (x + 0.5) * cell, top + (y + 0.5) * cell);
     pen.scale(cell, cell);
     const glow = pen.createRadialGradient(0, 0, 0, 0, 0, 2.2);
-    glow.addColorStop(0, toCss(tone, 0.4 * grow));
+    glow.addColorStop(0, toCss(tone, Math.min(0.8, 0.4 * grow * strength)));
     glow.addColorStop(1, toCss(tone, 0));
     pen.fillStyle = glow;
     pen.fillRect(-2.2, -2.2, 4.4, 4.4);
     pen.scale(Math.max(0.01, grow), Math.max(0.01, grow));
+    pen.globalAlpha = faint ? 0.3 : 1;
     if (kind) {
       specials[kind](toCss(color), stage.time);
     } else {

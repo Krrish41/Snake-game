@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { FoodMenu } from "./FoodMenu";
+import { MissionBook } from "./MissionBook";
 import { MissionList } from "./MissionList";
 import { Wardrobe } from "./Wardrobe";
 import { MISSIONS, finishedSets } from "./lib/missions";
 import { getNextDirection } from "./lib/snakeGame";
 import { readBest, readProgress, saveBest, saveProgress } from "./lib/storage";
-import { SPECIALS, opened, toCss } from "./lib/wardrobe";
+import { opened } from "./lib/wardrobe";
 import { createPlay } from "./scene/play";
 
 const MIN_SWIPE_PX = 24;
+const BOOK = "book"; // the list of all missions
 
 const KEY_TO_DIRECTION = {
   arrowup: "UP",
@@ -61,6 +64,7 @@ function App() {
   const [round, setRound] = useState({ ...saved, tasks: null, won: 0, menu: [], shownOff: null });
   const [best, setBest] = useState(readBest);
   const [scoreToBeat, setScoreToBeat] = useState(best);
+  const [open, setOpen] = useState(null); // on the start screen: a kind of special food, or BOOK
   const holderRef = useRef(null);
   const boardRef = useRef(null);
   const playRef = useRef(null);
@@ -80,7 +84,8 @@ function App() {
     playRef.current = play;
 
     function handleKeyDown(event) {
-      if (event.ctrlKey || event.metaKey || event.altKey) {
+      // In the list of all missions the arrow keys scroll.
+      if (event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.(".book")) {
         return;
       }
       // On a focused button the space bar and Enter press that button.
@@ -123,6 +128,40 @@ function App() {
   const score = game?.score ?? 0;
   const isIdle = status === "idle";
   const isMissions = mode === "missions";
+  const openKind = open === BOOK ? null : open;
+
+  // A click beside it or Esc closes what is open.
+  useEffect(() => {
+    if (!open) {
+      return undefined;
+    }
+    function closeBeside(event) {
+      if (!event.target.closest?.("[data-keeps-open]")) {
+        setOpen(null);
+      }
+    }
+    function closeWithEscape(event) {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setOpen(null);
+      }
+    }
+    window.addEventListener("pointerdown", closeBeside);
+    window.addEventListener("keydown", closeWithEscape, true);
+    return () => {
+      window.removeEventListener("pointerdown", closeBeside);
+      window.removeEventListener("keydown", closeWithEscape, true);
+    };
+  }, [open]);
+
+  // The snake shows what the open card is about.
+  useEffect(() => {
+    playRef.current.show(openKind);
+  }, [openKind]);
+
+  useEffect(() => {
+    setOpen(null);
+  }, [isIdle, mode]);
 
   useEffect(() => {
     saveProgress({ done, look, mode });
@@ -153,7 +192,16 @@ function App() {
   const toggle = press((play) => play.toggle());
   const backToStart = press((play) => play.backToStart());
 
+  const openBook = (event) => {
+    event.currentTarget.blur();
+    setOpen(open === BOOK ? null : BOOK);
+  };
+
   function startSwipe(event) {
+    // A click with the mouse that slips a little is no swipe.
+    if (event.pointerType === "mouse" && event.target.closest("[data-keeps-open]")) {
+      return;
+    }
     swipeStartRef.current = { x: event.clientX, y: event.clientY };
   }
 
@@ -183,6 +231,15 @@ function App() {
   const isRecord = !isMissions && status === "gameover" && score > scoreToBeat;
   const endTitle = isRecord ? "New best score!" : game?.outcome === "cleared" ? "Board cleared!" : "Game over";
 
+  const missionCount = (
+    <>
+      Missions{" "}
+      <strong>
+        {done.length}/{MISSIONS.length}
+      </strong>
+    </>
+  );
+
   return (
     <>
       <div className="floor" ref={holderRef} />
@@ -194,13 +251,12 @@ function App() {
               Score <strong>{score}</strong>
             </p>
           )}
-          {isMissions ? (
-            <p className="score score--missions">
-              Missions{" "}
-              <strong>
-                {done.length}/{MISSIONS.length}
-              </strong>
-            </p>
+          {isMissions && isIdle ? (
+            <button type="button" className="score score--missions" aria-expanded={open === BOOK} data-keeps-open onClick={openBook}>
+              {missionCount}
+            </button>
+          ) : isMissions ? (
+            <p className="score score--missions">{missionCount}</p>
           ) : (
             <p className="score score--best">
               Best <strong>{best}</strong>
@@ -231,16 +287,10 @@ function App() {
           onPointerLeave={endSwipe}
         >
           {menu.length ? (
-            <ul className="menu" aria-label="Special food">
-              {menu.map(({ kind, left, top }) => (
-                <li key={kind} className={shownOff === kind ? "is-on" : undefined} style={{ left, top, "--light": toCss(SPECIALS[kind].color) }}>
-                  {SPECIALS[kind].name}
-                </li>
-              ))}
-            </ul>
+            <FoodMenu foods={menu} shownOff={shownOff} openKind={openKind} onOpen={setOpen} onTouch={(part) => playRef.current?.touch(part)} />
           ) : null}
           {isIdle ? (
-            <div className="start" data-start>
+            <div className="start" data-start data-covers>
               <div className="modes" role="group" aria-label="Game">
                 {MODES.map(({ mode: each, name }) => (
                   <button key={each} type="button" className="tile mode" aria-pressed={mode === each} onClick={press((play) => play.choose(each))}>
@@ -269,9 +319,12 @@ function App() {
               </div>
             </div>
           ) : null}
+          {isIdle && open === BOOK ? <MissionBook done={done} onClose={() => setOpen(null)} /> : null}
         </section>
 
-        {isMissions && tasks && game ? <MissionList tasks={tasks} board={game} isIdle={isIdle} /> : null}
+        {isMissions && tasks && game ? (
+          <MissionList tasks={tasks} board={game} isIdle={isIdle} isBookOpen={open === BOOK} onOpenBook={openBook} />
+        ) : null}
 
         {isIdle ? null : (
           <div className="arrows" role="group" aria-label="Steering">

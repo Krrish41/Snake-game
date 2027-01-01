@@ -125,7 +125,7 @@ export function createFloor(canvas, firstView) {
       for (const food of foods) {
         programs.food.use(target, {
           ...place, uSpot: [food.x + 0.5, food.y + 0.5, stage.heightAt(food.x, food.y) + 0.35 + look.bob], uForward: [1, 0], uSize: 0.62 * food.size,
-          uGrow: food.grow, uPixel: pixel, uTime: stage.time, uKind: food.kind, uColor: food.color,
+          uGrow: food.grow, uPixel: pixel, uTime: stage.time, uKind: food.kind, uColor: food.color, uGlow: food.glow, uFaint: food.faint,
         });
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
